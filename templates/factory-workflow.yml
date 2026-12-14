@@ -16,8 +16,13 @@ on:
         description: "run, or doctor to check the setup without using Claude"
         required: false
         type: choice
-        options: [run, doctor]
+        options: [run, doctor, gate]
         default: run
+      pr:
+        description: "Pull request number, for mode gate"
+        required: false
+        type: number
+        default: 0
 
 permissions:
   contents: write
@@ -43,6 +48,7 @@ jobs:
       # Dispatch inputs arrive as text; the reusable workflow wants a number.
       issue: ${{ fromJSON(inputs.issue || '0') }}
       mode: ${{ inputs.mode || 'run' }}
+      pr: ${{ fromJSON(inputs.pr || '0') }}
       # The same commit as in "uses:" above. GitHub doesn't tell a called workflow which commit of
       # itself is running, so the kit is checked out at this ref. Change both together.
       lightsout-ref: <commit sha>
