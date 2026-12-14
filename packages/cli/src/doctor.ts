@@ -118,7 +118,7 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
         "Preview screenshots",
         () => {
           if (has("agent-browser", ["--version"])) return "agent-browser";
-          if (has("npx", ["-y", "playwright@1", "--version"])) return "playwright";
+          if (has("playwright", ["--version"])) return "playwright";
           throw new Error("neither agent-browser nor Playwright is available");
         },
         true,

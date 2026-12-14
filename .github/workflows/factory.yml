@@ -62,9 +62,12 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Install Claude Code and the browser for preview screenshots
+        # Outside the project: its devEngines may pin another package manager, which npm refuses.
+        working-directory: ${{ runner.temp }}
         run: |
-          npm install -g @anthropic-ai/claude-code
-          npx -y playwright@1 install --with-deps chromium
+          npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code playwright@1
+          playwright install --with-deps chromium
+          claude --version
       - name: Git identity for factory commits
         run: |
           git config --global user.name "lightsout[bot]"

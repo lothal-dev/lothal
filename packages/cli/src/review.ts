@@ -9,7 +9,7 @@ import {
   writeFileSync,
   copyFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { previewPages } from "./config.ts";
