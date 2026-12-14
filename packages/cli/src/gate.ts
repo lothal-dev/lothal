@@ -209,6 +209,20 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
       repoDir,
     );
     merged = true;
+    // A merged PR shouldn't keep an earlier "needs a person" from a run before the fix.
+    run(
+      "gh",
+      [
+        "pr",
+        "edit",
+        String(opts.pr),
+        "--remove-label",
+        "needs-person",
+        "--remove-label",
+        "would-merge",
+      ],
+      repoDir,
+    );
     const notes = startAfterMerge(config.afterMerge, state.baseRefName, repoDir);
     comment(
       "pr",
