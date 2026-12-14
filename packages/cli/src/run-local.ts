@@ -301,6 +301,7 @@ export function runLocal(opts: RunOptions): { issue: number; pr: number }[] {
 
     const runRecord = {
       at: new Date().toISOString(),
+      type: "build",
       repo,
       issue: n,
       branch,

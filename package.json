@@ -6,8 +6,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "ready": "vp check && vp run -r test",
-    "prepare": "vp config"
+    "ready": "vp check && pnpm typecheck && vp run -r test",
+    "prepare": "vp config",
+    "typecheck": "tsc --noEmit -p packages/cli"
   },
   "devDependencies": {
     "typescript": "catalog:",
