@@ -50,6 +50,23 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
       return `${repo} (${canPush.toLowerCase()})`;
     }),
   );
+  checks.push(
+    attempt("Can see who approves builds", () => {
+      const owner = (repo || repoName(cwd)).split("/")[0];
+      const permission = run(
+        "gh",
+        [
+          "api",
+          `repos/${repo || repoName(cwd)}/collaborators/${owner}/permission`,
+          "-q",
+          ".permission",
+        ],
+        cwd,
+      );
+      if (!permission) throw new Error("no permission returned");
+      return `${owner} is ${permission}`;
+    }),
+  );
   const config = readFactory(cwd);
   checks.push(
     attempt("factory.yaml", () => {
