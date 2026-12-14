@@ -4,7 +4,7 @@ import { fixPr } from "./fix.ts";
 import { gatePr } from "./gate.ts";
 import { reviewPr } from "./review.ts";
 import { runLocal } from "./run-local.ts";
-import { claudeAccount, log, readFactory } from "./shared.ts";
+import { claudeAccount, claudeEnv, log, readFactory } from "./shared.ts";
 
 const USAGE = `Usage:
   lightsout run [options]      Build each open issue labelled "factory", then review, fix and gate its PR
@@ -60,6 +60,12 @@ if (
 }
 
 const repoDir = values["repo-dir"] ?? process.cwd();
+if (process.env.LIGHTSOUT_REQUIRE_TOKEN === "1" && !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN) {
+  log(
+    "no Claude token: set the CLAUDE_CODE_OAUTH_TOKEN secret (from `claude setup-token`). Nothing was run.",
+  );
+  process.exit(1);
+}
 log(`Claude account: ${claudeAccount()}`);
 const limits = {
   maxFixRounds: Number(values["max-fix-rounds"]),

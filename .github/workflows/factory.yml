@@ -7,9 +7,10 @@ on:
   workflow_call:
     inputs:
       issue:
-        description: Issue number to build
-        required: true
+        description: Issue number to build (0 builds every open issue labelled "factory")
+        required: false
         type: number
+        default: 0
       ci-workflow:
         description: The project's CI workflow file, started on factory branches
         required: false
@@ -28,8 +29,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       LIGHTSOUT_CLAUDE_TOKEN: ${{ secrets.claude-token }}
       LIGHTSOUT_DISPATCH_CI: ${{ inputs.ci-workflow }}
+      # Never fall back to another Claude login: no token, no run.
+      LIGHTSOUT_REQUIRE_TOKEN: "1"
       VP_GIT_HOOKS: "0"
     steps:
+      - name: Refuse to run without the project's Claude token
+        run: |
+          if [ -z "$LIGHTSOUT_CLAUDE_TOKEN" ]; then
+            echo "::error::Set the CLAUDE_CODE_OAUTH_TOKEN secret (from claude setup-token). Nothing was run."
+            exit 1
+          fi
       - name: Check out the project
         uses: actions/checkout@v7
         with:
@@ -57,12 +66,16 @@ jobs:
       - name: Build, review, fix and gate
         run: |
           echo ".lightsout-kit/" >> .git/info/exclude
-          node .lightsout-kit/packages/cli/src/cli.ts run --issue ${{ inputs.issue }}
+          if [ "${{ inputs.issue }}" = "0" ]; then
+            node .lightsout-kit/packages/cli/src/cli.ts run
+          else
+            node .lightsout-kit/packages/cli/src/cli.ts run --issue ${{ inputs.issue }}
+          fi
       - name: Keep the run records
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: lightsout-issue-${{ inputs.issue }}
+          name: lightsout-run-${{ github.run_id }}
           path: ~/.lightsout/
           include-hidden-files: true
           retention-days: 30
