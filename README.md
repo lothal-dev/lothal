@@ -2,7 +2,7 @@
 
 A software factory for small teams. Lightsout turns GitHub issues into checked pull requests, and earns auto-merge one kind of change at a time from audits of what was merged.
 
-> **Status:** early. Nothing here is ready to install yet.
+> **Status:** early. It runs on [fc-mono](https://github.com/mbaljeetsingh/fc-mono); setup is still by hand.
 
 ## How it works
 
@@ -11,6 +11,12 @@ A software factory for small teams. Lightsout turns GitHub issues into checked p
 3. One agent builds the change. A stop hook runs the project's `ready` check before a pull request can open.
 4. CI runs `ready` again, a second reviewer reviews, and the gate decides: merge, or flag for a person.
 5. Audits of merged changes decide which kinds of change may merge by themselves.
+
+## Setting it up
+
+Lightsout runs in GitHub Actions on your own Claude account: Claude Code is the only supported agent for now. Add your token as the `CLAUDE_CODE_OAUTH_TOKEN` repo secret, from `claude setup-token` (Pro, Max, Team or Enterprise) or a Claude Console API key. Forks don't inherit secrets, so each fork sets its own.
+
+Step by step, with the rules on which token to use where: [docs/setup.md](docs/setup.md).
 
 ## What's in here (planned)
 
