@@ -52,13 +52,51 @@ export function claudeAccount(): string {
   }
 }
 
+/** gh calls that only read, so repeating one after a failure is safe. */
+export function isReadOnlyGh(args: string[]): boolean {
+  const [a, b] = args;
+  if (a === "api") {
+    return !args.some((x) =>
+      ["-X", "--method", "-f", "-F", "--field", "--raw-field", "--input"].includes(x),
+    );
+  }
+  return (
+    ["view", "list", "status", "checks", "diff"].includes(b ?? "") &&
+    ["pr", "issue", "repo", "run", "label", "secret", "workflow"].includes(a ?? "")
+  );
+}
+
+/** GitHub outages and network blips, worth trying again. */
+export function isTransient(message: string): boolean {
+  return /HTTP 5\d\d|No server is currently available|ECONNRESET|ETIMEDOUT|EAI_AGAIN|TLS handshake timeout|connection reset|i\/o timeout|HTTP 429|secondary rate limit/i.test(
+    message,
+  );
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 export function run(cmd: string, args: string[], cwd: string): string {
-  return execFileSync(cmd, args, {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 50 * 1024 * 1024,
-  }).trim();
+  const attempts = cmd === "gh" && isReadOnlyGh(args) ? 4 : 1;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return execFileSync(cmd, args, {
+        cwd,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        maxBuffer: 50 * 1024 * 1024,
+      }).trim();
+    } catch (error) {
+      const text = errorText(error);
+      if (attempt >= attempts || !isTransient(text)) throw error;
+      const wait = 5000 * 3 ** (attempt - 1);
+      log(
+        `gh ${args.slice(0, 2).join(" ")}: ${text.split("\n")[0]!.slice(0, 120)}; trying again in ${wait / 1000}s`,
+      );
+      sleepSync(wait);
+    }
+  }
 }
 
 export function log(message: string): void {

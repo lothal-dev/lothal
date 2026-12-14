@@ -11,6 +11,8 @@ import { reviewPr } from "./review.ts";
 import { runLocal, type Opened } from "./run-local.ts";
 import { triageIssue } from "./triage.ts";
 import {
+  runUrl,
+  comment,
   claudeAccount,
   claudeEnv,
   errorText,
@@ -240,7 +242,22 @@ try {
       model: values.model,
     };
     if (command === "respond") {
-      respondPr({ repoDir, pr: options.pr!, ...limits });
+      try {
+        respondPr({ repoDir, pr: options.pr!, ...limits });
+      } catch (error) {
+        // The person who commented should hear about it on the PR, not only in the Actions log.
+        try {
+          comment(
+            "pr",
+            options.pr!,
+            `## lightsout\n\nCouldn't answer the comments on this PR: ${errorText(error).split("\n")[0]}\n\nComment again with \`@lightsout\` to retry.${process.env.GITHUB_RUN_ID ? ` [Run log](${runUrl()})` : ""}`,
+            repoDir,
+          );
+        } catch {
+          // GitHub itself may be down: the run log has the error.
+        }
+        throw error;
+      }
     } else if (command === "fix") {
       fixPr({ repoDir, pr: options.pr!, ...limits, model: values.model ?? config.models.build });
     } else {

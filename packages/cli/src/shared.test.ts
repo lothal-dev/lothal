@@ -87,3 +87,22 @@ describe("tokenShape", () => {
     expect(() => tokenShape("sk-ant-oat01-abc")).toThrow(/cut off/);
   });
 });
+
+import { isReadOnlyGh, isTransient } from "./shared.ts";
+
+describe("gh retries", () => {
+  it("retries only calls that read", () => {
+    expect(isReadOnlyGh(["api", "repos/a/b/issues/1/comments"])).toBe(true);
+    expect(isReadOnlyGh(["api", "-X", "PUT", "repos/a/b"])).toBe(false);
+    expect(isReadOnlyGh(["pr", "view", "3"])).toBe(true);
+    expect(isReadOnlyGh(["pr", "merge", "3"])).toBe(false);
+    expect(isReadOnlyGh(["pr", "comment", "3"])).toBe(false);
+  });
+  it("treats outages as transient and real errors as not", () => {
+    expect(
+      isTransient("gh: No server is currently available to service your request. (HTTP 503)"),
+    ).toBe(true);
+    expect(isTransient("HTTP 404: Not Found")).toBe(false);
+    expect(isTransient("GraphQL: Could not resolve to a PullRequest")).toBe(false);
+  });
+});
