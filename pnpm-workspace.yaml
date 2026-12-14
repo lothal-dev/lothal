@@ -1,0 +1,13 @@
+packages:
+  - packages/*
+
+catalog:
+  typescript: ^7.0.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite-plus: 1.8.0
+
+catalogMode: prefer
+# Don't install a release younger than a day.
+minimumReleaseAge: 1440
+overrides:
+  vite@*: "catalog:"

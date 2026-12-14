@@ -1,0 +1,56 @@
+# factory.yaml: one repo's settings for the lightsout factory.
+# The process is the same everywhere; these are the parts each team chooses.
+
+project:
+  # How to install, boot and check the app. "ready" must pass before a PR opens and again in CI.
+  install: pnpm install
+  ready: pnpm ready
+  boot: pnpm dev
+
+intake:
+  # Where issues live. Only "github" is supported for now. Teams on Linear or Jira can sync issues
+  # into GitHub Issues with those tools' own GitHub integration; a direct adapter comes later if customers need it.
+  tracker: github
+  # How a build starts:
+  #   label   - a maintainer adds the "factory" label by hand (default)
+  #   confirm - the write-issue skill adds it after the maintainer says "start it" in the conversation
+  #   auto    - test beds only: issues written by collaborators start as soon as they are created
+  start: label
+  label: factory
+  max_changed_lines: 200
+
+build:
+  agent: claude-code
+  max_fix_rounds: 2
+  # Stop a run that goes past this many dollars of model use (API keys) or this many minutes (subscriptions).
+  max_cost_usd: 5
+  max_minutes: 30
+
+gate:
+  # observe: say what would happen, a person merges. enforce: merge kinds of change that have earned it.
+  mode: observe
+  # Never merge by themselves, whatever the audit record says.
+  never_auto:
+    - ".github/**"
+    - ".claude/**"
+    - "factory.yaml"
+    - "package.json"
+    - "pnpm-lock.yaml"
+  # Wait for every reviewer listed here to finish before any merge. A real finding from any of them flags the PR.
+  # Options: coderabbit, copilot (Copilot code review), claude (Claude review), codex (@codex review),
+  # lightsout (the review-diff skill, run as a separate agent). Use at least one.
+  # The reviewer should not be the builder: a separate session at least, ideally a different vendor.
+  require_reviews:
+    - coderabbit
+    # - lightsout
+  # Model for the review-diff skill when "lightsout" is listed. Pick a different vendor from build.agent where possible.
+  review_agent: claude-code
+
+audit:
+  # Share of merges audited once a kind of change has earned auto-merge.
+  sample_rate: 0.03
+  # Coarse kinds of change, matched by path. 5 to 8 per repo.
+  kinds:
+    web-ui: ["apps/web/**"]
+    shared-logic: ["packages/**"]
+    config: [".github/**", "*.json", "*.yaml"]

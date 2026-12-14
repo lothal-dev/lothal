@@ -1,0 +1,43 @@
+name: Factory task
+description: A small change for the factory to build. Add the "factory" label only when this is complete.
+title: "<area>: <what changes, in plain words>"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue, one small change (about 200 changed lines or less). Split anything bigger.
+        The agent reads this text as it is when the `factory` label is added, and nothing after.
+  - type: textarea
+    id: what
+    attributes:
+      label: What's wrong or missing
+      description: What a user sees today, and what they should see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: |
+        Outcomes, one per line: what a user sees or a test can check, not how to code it.
+        Someone who didn't write this issue must be able to tell yes or no.
+        Use worked examples where you can, for example "₹10,00,000 at 9% for 20 years gives an EMI of ₹8,997".
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: not-in-scope
+    attributes:
+      label: Not in scope
+      description: What the change must not touch or add.
+    validations:
+      required: false
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Exact wording if it matters, a sketch for a new kind of page, links to official sources.
+    validations:
+      required: false

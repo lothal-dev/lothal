@@ -1,0 +1,26 @@
+{
+  "name": "lightsout-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A software factory for small teams: GitHub workflows, skills and templates that turn issues into checked, audited pull requests.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "ready": "vp check && vp run -r test",
+    "prepare": "vp config"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "10.33.0",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "node": "^24.22.0 || >=26.12.0"
+  }
+}

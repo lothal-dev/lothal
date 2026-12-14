@@ -1,0 +1,31 @@
+# Every check that can fail without anyone noticing, on every pull request and push to main.
+# One job: install once, then the same `pnpm ready` an agent must pass, then the build.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # No git hooks in CI: the prepare script would install them.
+      VP_GIT_HOOKS: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm ready

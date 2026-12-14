@@ -1,0 +1,17 @@
+{
+  "name": "lightsout",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The lightsout command: run the factory locally, and later audit, doctor and init.",
+  "license": "Apache-2.0",
+  "bin": {
+    "lightsout": "./src/cli.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "test": "vp test run"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}
