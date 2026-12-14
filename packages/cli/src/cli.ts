@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { appendFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { Models } from "./config.ts";
 import { doctor } from "./doctor.ts";
@@ -164,7 +165,11 @@ if (
 }
 log(`Claude account: ${claudeAccount()}`);
 const jobStarted = Number(process.env.LIGHTSOUT_JOB_STARTED);
-if (jobStarted) log(`setup took ${Math.round(Date.now() / 1000 - jobStarted)}s`);
+// Once per job: later commands in the same job would count the earlier ones' work as setup.
+if (jobStarted && !process.env.LIGHTSOUT_SETUP_LOGGED) {
+  log(`setup took ${Math.round(Date.now() / 1000 - jobStarted)}s`);
+  if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, "LIGHTSOUT_SETUP_LOGGED=1\n");
+}
 
 /** The models factory.yaml sets per step; empty when it can't be read (the step reports that). */
 function configModels(): Models {
