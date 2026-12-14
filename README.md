@@ -30,6 +30,10 @@ Step by step, with the rules on which token to use where: [docs/setup.md](docs/s
 | `packages/cli/`      | `lightsout audit`, then `doctor` and `init`                                          |
 | `docs/`              | The setup playbook                                                                   |
 
+## Contributing
+
+Fork and open a pull request, or ask for collaborator access. What runs where, and whose Claude account it uses: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Development
 
 ```bash
