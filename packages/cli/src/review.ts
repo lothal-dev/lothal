@@ -266,18 +266,12 @@ function screenshot(url: string, png: string, cwd: string): string {
   } catch (error) {
     if (!(error instanceof Error && /ENOENT/.test(error.message))) throw error;
   }
+  // Playwright's CLI, installed globally by the workflow: not npx inside the project, whose devEngines
+  // may refuse npm.
   run(
-    "npx",
-    [
-      "-y",
-      "playwright@1",
-      "screenshot",
-      "--viewport-size=420,1400",
-      "--wait-for-timeout=1500",
-      url,
-      png,
-    ],
-    cwd,
+    "playwright",
+    ["screenshot", "--viewport-size=420,1400", "--wait-for-timeout=1500", url, png],
+    tmpdir(),
   );
   return "(page text not captured; read the screenshot)";
 }
