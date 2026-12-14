@@ -1,0 +1,34 @@
+# Starts the lightsout factory when a maintainer adds the "factory" label to an issue.
+# The reusable workflow lives in the lightsout repo, pinned to a commit.
+name: factory
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number to build
+        required: true
+        type: number
+
+concurrency:
+  group: factory-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+  statuses: read
+  checks: read
+
+jobs:
+  factory:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'factory'
+    uses: mbaljeetsingh/lightsout/.github/workflows/factory.yml@<commit sha>
+    with:
+      issue: ${{ github.event.issue.number || inputs.issue }}
+    secrets:
+      claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

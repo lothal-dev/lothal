@@ -4,7 +4,15 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { comment, ensureLabel, readyPasses, record, runBuilder, stagedChanges } from "./shared.ts";
+import {
+  comment,
+  dispatchCi,
+  ensureLabel,
+  readyPasses,
+  record,
+  runBuilder,
+  stagedChanges,
+} from "./shared.ts";
 import {
   branchName,
   buildPrompt,
@@ -279,6 +287,7 @@ export function runLocal(opts: RunOptions): { issue: number; pr: number }[] {
     } else {
       run("git", ["commit", "-m", `${issue.title} (#${n})`], worktree);
       run("git", ["push", "-u", "origin", branch], worktree);
+      dispatchCi(branch, repoDir);
       const prArgs = [
         "pr",
         "create",

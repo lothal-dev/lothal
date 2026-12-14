@@ -9,6 +9,40 @@ import { isTestFile, parseFactoryYaml, type FactoryConfig } from "./config.ts";
 export const HOME = join(homedir(), ".lightsout");
 const HOOK = resolve(dirname(fileURLToPath(import.meta.url)), "../../../hooks/stop-ready.mjs");
 
+/**
+ * The Claude login the factory runs on. A token from `claude setup-token` (in LIGHTSOUT_CLAUDE_TOKEN or
+ * ~/.lightsout/claude-token) wins over whatever account this machine's Claude Code is signed in to,
+ * so the factory uses the subscription meant for it. The same token works as the GitHub Actions secret.
+ */
+export function claudeEnv(): Record<string, string> {
+  const fromFile = join(HOME, "claude-token");
+  const token =
+    process.env.LIGHTSOUT_CLAUDE_TOKEN ??
+    (existsSync(fromFile) ? readFileSync(fromFile, "utf8").trim() : "");
+  return token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {};
+}
+
+/** Which Claude account the factory will use, for the log. */
+export function claudeAccount(): string {
+  try {
+    const out = execFileSync("claude", ["auth", "status"], {
+      encoding: "utf8",
+      env: { ...process.env, ...claudeEnv() },
+    });
+    const status = JSON.parse(out) as {
+      email?: string;
+      orgName?: string;
+      subscriptionType?: string;
+      authMethod?: string;
+    };
+    return [status.email, status.orgName, status.subscriptionType, status.authMethod]
+      .filter(Boolean)
+      .join(", ");
+  } catch {
+    return "unknown";
+  }
+}
+
 export function run(cmd: string, args: string[], cwd: string): string {
   return execFileSync(cmd, args, {
     cwd,
@@ -138,6 +172,7 @@ export function runBuilder(
     timeout: limits.maxMinutes * 60 * 1000,
     env: {
       ...process.env,
+      ...claudeEnv(),
       LIGHTSOUT_READY_CMD: ready,
       LIGHTSOUT_MAX_FIX_ROUNDS: String(limits.maxFixRounds),
       LIGHTSOUT_STATE_DIR: runDir,
@@ -170,4 +205,15 @@ export function stagedChanges(cwd: string): { files: string[]; lines: number } {
       return sum + (Number(added) || 0) + (Number(removed) || 0);
     }, 0);
   return { files, lines };
+}
+
+/**
+ * Pushes made with GitHub Actions' own token don't start other workflows, so CI wouldn't run on
+ * the factory's PRs. When LIGHTSOUT_DISPATCH_CI names the CI workflow, start it on the branch.
+ */
+export function dispatchCi(branch: string, cwd: string): void {
+  const workflow = process.env.LIGHTSOUT_DISPATCH_CI;
+  if (!workflow) return;
+  run("gh", ["workflow", "run", workflow, "--ref", branch], cwd);
+  log(`started ${workflow} on ${branch}`);
 }

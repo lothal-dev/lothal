@@ -1,0 +1,68 @@
+# The factory as a reusable workflow: build an issue, review, fix once, and let the gate decide.
+# A project calls it from its own workflow (see templates/factory-workflow.yml) when a maintainer
+# adds the factory label. Runs on the project's Claude subscription token.
+name: lightsout
+
+on:
+  workflow_call:
+    inputs:
+      issue:
+        description: Issue number to build
+        required: true
+        type: number
+      ci-workflow:
+        description: The project's CI workflow file, started on factory branches
+        required: false
+        type: string
+        default: ci.yml
+    secrets:
+      claude-token:
+        description: Token from `claude setup-token` for the subscription the factory runs on
+        required: true
+
+jobs:
+  factory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LIGHTSOUT_CLAUDE_TOKEN: ${{ secrets.claude-token }}
+      LIGHTSOUT_DISPATCH_CI: ${{ inputs.ci-workflow }}
+      VP_GIT_HOOKS: "0"
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check out lightsout at the version the project pinned
+        uses: actions/checkout@v7
+        with:
+          repository: mbaljeetsingh/lightsout
+          ref: ${{ github.job_workflow_sha || 'main' }}
+          path: .lightsout-kit
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: .lightsout-kit/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install Claude Code and the browser for preview screenshots
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          npx -y playwright@1 install --with-deps chromium
+      - name: Git identity for factory commits
+        run: |
+          git config --global user.name "lightsout[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Build, review, fix and gate
+        run: |
+          echo ".lightsout-kit/" >> .git/info/exclude
+          node .lightsout-kit/packages/cli/src/cli.ts run --issue ${{ inputs.issue }}
+      - name: Keep the run records
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: lightsout-issue-${{ inputs.issue }}
+          path: ~/.lightsout/
+          include-hidden-files: true
+          retention-days: 30

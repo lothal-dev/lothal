@@ -69,7 +69,8 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
   let state = prState(opts.pr, repoDir);
   const deadline = Date.now() + (opts.waitSeconds ?? 600) * 1000;
   while (
-    checksOf(state).some((c) => c.conclusion === "" || c.conclusion === "PENDING") &&
+    (checksOf(state).length === 0 ||
+      checksOf(state).some((c) => c.conclusion === "" || c.conclusion === "PENDING")) &&
     Date.now() < deadline
   ) {
     run("sleep", ["15"], repoDir);

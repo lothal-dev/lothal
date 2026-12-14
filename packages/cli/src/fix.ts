@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   comment,
+  dispatchCi,
   log,
   newRunDir,
   readFactory,
@@ -126,6 +127,7 @@ export function fixPr(opts: FixOptions): boolean {
     if (changes.files.length > 0 && readyOk) {
       run("git", ["commit", "-m", `Address review findings (#${issue})`], worktree);
       run("git", ["push", "origin", `HEAD:${pr.headRefName}`], worktree);
+      dispatchCi(pr.headRefName, repoDir);
       pushed = true;
       comment(
         "pr",

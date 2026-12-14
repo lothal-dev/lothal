@@ -8,6 +8,8 @@ export interface FactoryConfig {
   reviewFixRounds: number;
   gateMode: "observe" | "auto";
   neverAuto: string[];
+  /** Deploy preview for a PR: URL with {pr}, pages always captured, and a regex that maps a changed file to a page. */
+  preview?: { url: string; pages: string[]; pageFrom?: string };
 }
 
 export const DEFAULT_NEVER_AUTO = [
@@ -53,6 +55,7 @@ export function parseFactoryYaml(text: string): FactoryConfig {
     reviewFixRounds: Number(scalar(build, "review_fix_rounds") ?? 1),
     gateMode: scalar(gate, "mode") === "auto" ? "auto" : "observe",
     neverAuto: list(gate, "never_auto") ?? DEFAULT_NEVER_AUTO,
+    preview: previewConfig(block(text, "preview")),
   };
 }
 
@@ -73,4 +76,27 @@ export function matchGlob(path: string, glob: string): boolean {
 /** Test files don't count towards the size limit: more tests should never make a PR "too big". */
 export function isTestFile(path: string): boolean {
   return /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[cm]?[jt]sx?$/.test(path);
+}
+
+function previewConfig(blockText: string): FactoryConfig["preview"] {
+  const url = scalar(blockText, "url");
+  if (!url) return undefined;
+  return {
+    url,
+    pages: list(blockText, "pages") ?? ["/"],
+    pageFrom: scalar(blockText, "page_from"),
+  };
+}
+
+/** The pages to look at on the preview: the fixed ones plus one per changed file that maps to a page. */
+export function previewPages(files: string[], pages: string[], pageFrom?: string): string[] {
+  const found = new Set(pages);
+  if (pageFrom) {
+    const re = new RegExp(pageFrom);
+    for (const file of files) {
+      const slug = re.exec(file)?.[1];
+      if (slug) found.add(`/${slug}`);
+    }
+  }
+  return [...found];
 }

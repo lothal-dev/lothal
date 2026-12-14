@@ -4,7 +4,7 @@ import { fixPr } from "./fix.ts";
 import { gatePr } from "./gate.ts";
 import { reviewPr } from "./review.ts";
 import { runLocal } from "./run-local.ts";
-import { readFactory } from "./shared.ts";
+import { claudeAccount, log, readFactory } from "./shared.ts";
 
 const USAGE = `Usage:
   lightsout run [options]      Build each open issue labelled "factory", then review, fix and gate its PR
@@ -60,6 +60,7 @@ if (
 }
 
 const repoDir = values["repo-dir"] ?? process.cwd();
+log(`Claude account: ${claudeAccount()}`);
 const limits = {
   maxFixRounds: Number(values["max-fix-rounds"]),
   maxBudgetUsd: Number(values["max-budget-usd"] ?? "5"),

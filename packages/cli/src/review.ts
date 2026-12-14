@@ -7,11 +7,14 @@ import {
   readFileSync,
   readdirSync,
   writeFileSync,
+  copyFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { previewPages } from "./config.ts";
 import { parseReview, reviewComment, verdict } from "./review-format.ts";
+import { claudeEnv, readFactory } from "./shared.ts";
 
 export interface ReviewOptions {
   repoDir: string;
@@ -111,6 +114,7 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
   run("git", ["worktree", "add", "--detach", worktree, "FETCH_HEAD"], cwd);
 
   try {
+    const preview = capturePreview(repo, pr.number, pr.headRefOid, worktree, runDir, cwd);
     const skill = readFileSync(SKILL, "utf8").replace(/^---[\s\S]*?---\n/, "");
     const prompt = [
       skill,
@@ -125,6 +129,7 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
       "<diff>",
       diff,
       "</diff>",
+      preview,
       "CI runs the ready check and the tests on this PR, so you don't need to.",
       "Reply with the JSON object only.",
     ].join("\n\n");
@@ -147,6 +152,7 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
       encoding: "utf8",
       maxBuffer: 50 * 1024 * 1024,
       timeout: 20 * 60 * 1000,
+      env: { ...process.env, ...claudeEnv() },
     });
     writeFileSync(join(runDir, "agent.json"), agent.stdout ?? "");
     const result = JSON.parse(agent.stdout || "{}") as { result?: string; total_cost_usd?: number };
@@ -180,4 +186,98 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
   } finally {
     run("git", ["worktree", "remove", "--force", worktree], cwd);
   }
+}
+
+/**
+ * Waits for the PR's deploy preview of this exact commit, then takes phone-width screenshots of
+ * the pages it touches. Returns the prompt section for the reviewer (or why there's no preview).
+ */
+function capturePreview(
+  repo: string,
+  pr: number,
+  sha: string,
+  worktree: string,
+  runDir: string,
+  cwd: string,
+): string {
+  const config = readFactory(cwd).preview;
+  if (!config)
+    return "There is no deploy preview for this repo, so the rendered page can't be checked.";
+  const deadline = Date.now() + 8 * 60 * 1000;
+  let state = "pending";
+  while (Date.now() < deadline) {
+    const statuses = JSON.parse(
+      run(
+        "gh",
+        ["api", `repos/${repo}/commits/${sha}/status`, "--jq", "[.statuses[] | {context, state}]"],
+        cwd,
+      ),
+    ) as { context: string; state: string }[];
+    state = statuses.find((s) => /deploy-preview/.test(s.context))?.state ?? "pending";
+    if (state !== "pending") break;
+    run("sleep", ["15"], cwd);
+  }
+  if (state !== "success")
+    return `The deploy preview for this commit is ${state}, so the rendered page wasn't checked. Say so in your summary.`;
+
+  const base = config.url.replace("{pr}", String(pr));
+  const changed = run("gh", ["pr", "diff", String(pr), "--name-only"], cwd)
+    .split("\n")
+    .filter(Boolean);
+  const pages = previewPages(changed, config.pages, config.pageFrom);
+  const dir = join(worktree, ".lightsout", "preview");
+  mkdirSync(dir, { recursive: true });
+  const lines = [
+    `The deploy preview of this commit is live at ${base}. Phone-width screenshots, taken by the runner:`,
+  ];
+  for (const page of pages) {
+    const name = page === "/" ? "home" : page.replace(/^\//, "").replaceAll("/", "-");
+    const png = join(dir, `${name}.png`);
+    try {
+      const text = screenshot(base + page, png, cwd);
+      copyFileSync(png, join(runDir, `${name}.png`));
+      lines.push(
+        `- \`${page}\`: read the image .lightsout/preview/${name}.png. Page text: ${text}`,
+      );
+    } catch (error) {
+      lines.push(
+        `- \`${page}\`: couldn't capture (${error instanceof Error ? error.message.split("\n")[0] : String(error)}).`,
+      );
+    }
+  }
+  try {
+    run("agent-browser", ["close"], cwd);
+  } catch {
+    // Not installed, or already closed.
+  }
+  lines.push(
+    "Look at every screenshot. A page that doesn't render, shows wrong numbers, overflows on a phone or breaks docs/DESIGN.md is a finding; cite the page instead of a file line when that's where you saw it.",
+  );
+  return lines.join("\n");
+}
+
+/** Phone-width screenshot of a page. agent-browser when it's installed, else Playwright's CLI. */
+function screenshot(url: string, png: string, cwd: string): string {
+  try {
+    run("agent-browser", ["open", url], cwd);
+    run("agent-browser", ["set", "viewport", "420", "1400"], cwd);
+    run("agent-browser", ["screenshot", png], cwd);
+    return run("agent-browser", ["eval", "document.body.innerText.slice(0, 2500)"], cwd);
+  } catch (error) {
+    if (!(error instanceof Error && /ENOENT/.test(error.message))) throw error;
+  }
+  run(
+    "npx",
+    [
+      "-y",
+      "playwright@1",
+      "screenshot",
+      "--viewport-size=420,1400",
+      "--wait-for-timeout=1500",
+      url,
+      png,
+    ],
+    cwd,
+  );
+  return "(page text not captured; read the screenshot)";
 }

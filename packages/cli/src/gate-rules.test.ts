@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { isTestFile, matchGlob, parseFactoryYaml } from "./config.ts";
+import { isTestFile, matchGlob, parseFactoryYaml, previewPages } from "./config.ts";
 import { gateDecision, type GateInput } from "./gate-rules.ts";
 
 const ok: GateInput = {
@@ -88,6 +88,12 @@ gate:
     - "docs/**"
   require_reviews:
     - coderabbit
+
+preview:
+  url: https://deploy-preview-{pr}--fc-mono.netlify.app
+  pages:
+    - "/"
+  page_from: "^apps/web/src/routes/(?!home)([a-z0-9-]+)\\.tsx$"
 `;
 
   it("reads the keys the factory needs", () => {
@@ -98,6 +104,11 @@ gate:
       reviewFixRounds: 2,
       gateMode: "auto",
       neverAuto: [".github/**", "docs/**"],
+      preview: {
+        url: "https://deploy-preview-{pr}--fc-mono.netlify.app",
+        pages: ["/"],
+        pageFrom: "^apps/web/src/routes/(?!home)([a-z0-9-]+)\\.tsx$",
+      },
     });
   });
 
@@ -106,5 +117,18 @@ gate:
     expect(config.gateMode).toBe("observe");
     expect(config.neverAuto).toContain("factory.yaml");
     expect(config.maxChangedLines).toBe(200);
+  });
+});
+
+describe("previewPages", () => {
+  it("adds a page for each changed route file", () => {
+    const re = "^apps/web/src/routes/(?!home)([a-z0-9-]+)\\.tsx$";
+    expect(
+      previewPages(
+        ["apps/web/src/routes/ppf.tsx", "apps/web/src/routes/home.tsx", "packages/calc/src/ppf.ts"],
+        ["/"],
+        re,
+      ),
+    ).toEqual(["/", "/ppf"]);
   });
 });
