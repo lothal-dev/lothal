@@ -12,14 +12,9 @@ It checks the GitHub login, `factory.yaml`, the issue form, the `factory` label,
 
 ## 2. Add your Claude token
 
-Lightsout uses Claude Code, the only supported agent for now. Pick one of these:
+Lightsout uses Claude Code, the only supported agent for now, with a Claude subscription token (Pro, Max, Team or Enterprise), billed to that plan's Claude Code usage. Claude Console API keys aren't wired into the workflow yet.
 
-| You have                            | Secret to set                                            | Billed to                     |
-| ----------------------------------- | -------------------------------------------------------- | ----------------------------- |
-| Claude Pro, Max, Team or Enterprise | `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`      | Your plan's Claude Code usage |
-| A Claude Console API key            | `CLAUDE_CODE_OAUTH_TOKEN` set to the key (`sk-ant-api…`) | API usage                     |
-
-For a subscription token, run this in a terminal where Claude Code is signed in to the account that should pay:
+Run this in a terminal where Claude Code is signed in to the account that should pay:
 
 ```bash
 claude auth status                 # check this is the right account
@@ -35,7 +30,7 @@ Then run the factory workflow with **mode: doctor** (Actions tab, then factory, 
 ### Which token is allowed where
 
 - **Your own repos:** your own subscription token is fine. Anthropic's Claude Code docs describe exactly this setup for GitHub Actions.
-- **One token per person:** a subscription token belongs to whoever ran `claude setup-token`. Don't share it across an organisation's repos; use an API key from the Claude Console for that.
+- **One token per person:** a subscription token belongs to whoever ran `claude setup-token`. Don't share it across an organisation's repos; Anthropic says to use a Claude Console API key for that, which lightsout doesn't support yet.
 - **Other people's or customers' repos:** they use their own subscription or API key, never yours. Anthropic doesn't allow routing other people's work through a Pro or Max login.
 - **Usage:** every run counts against the account's Claude Code limits. Pro has the smallest limits, so build one issue at a time at first. A run that hits the limit labels the issue `factory-failed` and says so.
 
