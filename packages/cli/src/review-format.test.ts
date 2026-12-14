@@ -7,6 +7,8 @@ import {
   unreadableReview,
   verdict,
   type Review,
+  parseReviewMarker,
+  reviewMarker,
 } from "./review-format.ts";
 
 const clean: Review = {
@@ -143,5 +145,18 @@ describe("reviewComment", () => {
     });
     expect(body).toContain("Verdict: clean");
     expect(body).toContain("a \\| b");
+  });
+});
+
+describe("review marker", () => {
+  const sha = "a".repeat(40);
+  it("round-trips the verdict for the same commit", () => {
+    expect(parseReviewMarker(`text\n${reviewMarker(sha, "clean", 0)}`, sha)).toEqual({
+      verdict: "clean",
+      findings: 0,
+    });
+  });
+  it("ignores a review of another commit", () => {
+    expect(parseReviewMarker(reviewMarker("b".repeat(40), "clean", 0), sha)).toBeUndefined();
   });
 });

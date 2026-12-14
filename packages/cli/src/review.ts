@@ -155,7 +155,7 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
       review = unreadableReview(errorText(error));
     }
     writeFileSync(join(runDir, "review.json"), JSON.stringify(review, null, 2));
-    const body = reviewComment(review);
+    const body = reviewComment(review, pr.headRefOid);
     writeFileSync(join(runDir, "comment.md"), body);
     const v = verdict(review);
     if (opts.post)

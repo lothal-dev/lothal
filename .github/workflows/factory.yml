@@ -12,10 +12,15 @@ on:
         type: number
         default: 0
       mode:
-        description: "run: build issues. doctor: check the setup only (no model usage)"
+        description: "run: build issues. doctor: check the setup (no model usage). gate: decide one PR again (reviews it first if this commit has no review)"
         required: false
         type: string
         default: run
+      pr:
+        description: The pull request for mode gate
+        required: false
+        type: number
+        default: 0
       ci-workflow:
         description: The project's CI workflow file, started on factory branches
         required: false
@@ -106,8 +111,14 @@ jobs:
         run: |
           echo ".lightsout-kit/" >> .git/info/exclude
           node .lightsout-kit/packages/cli/src/cli.ts doctor
+      - name: Decide one pull request again
+        if: inputs.mode == 'gate'
+        run: |
+          echo ".lightsout-kit/" >> .git/info/exclude
+          node .lightsout-kit/packages/cli/src/cli.ts review --pr ${{ inputs.pr }} --post --if-unreviewed
+          node .lightsout-kit/packages/cli/src/cli.ts gate --pr ${{ inputs.pr }}
       - name: Build, review, fix and gate
-        if: inputs.mode != 'doctor'
+        if: inputs.mode == 'run' || inputs.mode == ''
         run: |
           echo ".lightsout-kit/" >> .git/info/exclude
           if [ "${{ inputs.issue }}" = "0" ]; then

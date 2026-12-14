@@ -1,7 +1,14 @@
 // The gate: decides whether a factory PR merges by itself or waits for a person.
 import { resolve } from "node:path";
 import { isTestFile } from "./config.ts";
-import { gateDecision, isCheck } from "./gate-rules.ts";
+import {
+  gateDecision,
+  isCheck,
+  mergeChecks,
+  type CommitCheckRun,
+  type CommitStatus,
+} from "./gate-rules.ts";
+import { parseReviewMarker } from "./review-format.ts";
 import { linkedIssue } from "./issue.ts";
 import {
   comment,
@@ -31,6 +38,9 @@ interface PrState {
   baseRefName: string;
   body: string;
   changedFiles: number;
+  /** Filled in from the commit API: checks the PR rollup misses. */
+  commitCheckRuns?: CommitCheckRun[];
+  commitStatuses?: CommitStatus[];
   statusCheckRollup: {
     name?: string;
     context?: string;
@@ -49,6 +59,36 @@ interface PrFile {
 }
 
 function prState(pr: number, cwd: string): PrState {
+  const state = prRollup(pr, cwd);
+  const repo = repoName(cwd);
+  state.commitCheckRuns = JSON.parse(
+    run(
+      "gh",
+      [
+        "api",
+        `repos/${repo}/commits/${state.headRefOid}/check-runs?per_page=100`,
+        "--jq",
+        "[.check_runs[] | {id, name, status, conclusion}]",
+      ],
+      cwd,
+    ) || "[]",
+  ) as CommitCheckRun[];
+  state.commitStatuses = JSON.parse(
+    run(
+      "gh",
+      [
+        "api",
+        `repos/${repo}/commits/${state.headRefOid}/status`,
+        "--jq",
+        "[.statuses[] | {context, state}]",
+      ],
+      cwd,
+    ) || "[]",
+  ) as CommitStatus[];
+  return state;
+}
+
+function prRollup(pr: number, cwd: string): PrState {
   return JSON.parse(
     run(
       "gh",
@@ -83,10 +123,11 @@ function prFiles(repo: string, pr: number, cwd: string): PrFile[] {
 }
 
 function checksOf(state: PrState): { name: string; conclusion: string }[] {
-  return state.statusCheckRollup.map((c) => ({
+  const rollup = state.statusCheckRollup.map((c) => ({
     name: c.name ?? c.context ?? "check",
     conclusion: (c.conclusion || c.state || "").toUpperCase(),
   }));
+  return mergeChecks(rollup, state.commitCheckRuns ?? [], state.commitStatuses ?? []);
 }
 
 /** True while a required check hasn't appeared yet or any check is still running. */
@@ -121,7 +162,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
   }
 
   const files = prFiles(repo, opts.pr, repoDir);
-  const review = records()
+  const localReview = records()
     .filter(
       (r) =>
         r.type === "review" &&
@@ -130,6 +171,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
         r.headSha === state.headRefOid,
     )
     .at(-1) as { verdict: "clean" | "flag"; findings: number } | undefined;
+  const review = localReview ?? reviewFromComments(repo, opts.pr, state.headRefOid, repoDir);
   const decision = gateDecision({
     isDraft: state.isDraft,
     checks: checksOf(state),
@@ -272,4 +314,44 @@ function startAfterMerge(workflows: string[], base: string, cwd: string): string
     }
   }
   return notes;
+}
+
+/**
+ * The lightsout review of this commit from the PR's comments, for a gate run on a fresh runner
+ * that has no local record. Only comments by the factory's own identity count: anyone can comment
+ * on a public repo.
+ */
+export function reviewFromComments(
+  repo: string,
+  pr: number,
+  sha: string,
+  cwd: string,
+): { verdict: "clean" | "flag"; findings: number } | undefined {
+  const trusted = new Set(["github-actions[bot]"]);
+  if (process.env.GITHUB_ACTIONS !== "true") {
+    try {
+      trusted.add(run("gh", ["api", "user", "--jq", ".login"], cwd));
+    } catch {
+      // No user login to trust: only the Actions bot's comments count.
+    }
+  }
+  const comments = run(
+    "gh",
+    [
+      "api",
+      "--paginate",
+      `repos/${repo}/issues/${pr}/comments?per_page=100`,
+      "--jq",
+      ".[] | {author: .user.login, body} | @json",
+    ],
+    cwd,
+  )
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(JSON.parse(line) as string) as { author: string; body: string });
+  return comments
+    .filter((c) => trusted.has(c.author))
+    .map((c) => parseReviewMarker(c.body, sha))
+    .filter((r) => r !== undefined)
+    .at(-1);
 }

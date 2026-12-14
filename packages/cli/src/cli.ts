@@ -2,7 +2,7 @@
 import { parseArgs } from "node:util";
 import { doctor } from "./doctor.ts";
 import { fixPr } from "./fix.ts";
-import { gatePr } from "./gate.ts";
+import { gatePr, reviewFromComments } from "./gate.ts";
 import { reviewPr } from "./review.ts";
 import { runLocal, type Opened } from "./run-local.ts";
 import { triageIssue } from "./triage.ts";
@@ -12,13 +12,16 @@ import {
   errorText,
   log,
   readFactory,
+  repoName,
   reportFailure,
+  run,
   type AgentLimits,
 } from "./shared.ts";
 
 const USAGE = `Usage:
   lightsout run [options]      Build each open issue labelled "factory", then review, fix and gate its PR
   lightsout review --pr <n>    Review a PR with a separate, read-only agent
+  --if-unreviewed          review: skip when this commit already has a lightsout review
   lightsout fix --pr <n>       Answer the latest review's findings on the PR's branch
   lightsout gate --pr <n>      Merge (auto mode) or label the PR "would-merge" / "needs-person"
   lightsout triage --issue <n> Check a new issue and ask the author for anything missing
@@ -53,6 +56,7 @@ const { positionals, values } = parseArgs({
     post: { type: "boolean", default: false },
     "build-only": { type: "boolean", default: false },
     "skip-ready": { type: "boolean", default: false },
+    "if-unreviewed": { type: "boolean", default: false },
     label: { type: "string" },
     "dry-run": { type: "boolean", default: false },
     "max-fix-rounds": { type: "string" },
@@ -175,7 +179,19 @@ try {
       model: values.model,
     });
   } else if (command === "review") {
-    review(options.pr!, values.post);
+    const head = run(
+      "gh",
+      ["pr", "view", String(options.pr), "--json", "headRefOid", "-q", ".headRefOid"],
+      repoDir,
+    );
+    if (
+      values["if-unreviewed"] &&
+      reviewFromComments(repoName(repoDir), options.pr!, head, repoDir)
+    ) {
+      log(`PR #${options.pr}: this commit already has a review, not reviewing again`);
+    } else {
+      review(options.pr!, values.post);
+    }
   } else if (command === "gate") {
     gatePr({ repoDir, pr: options.pr! });
   } else {

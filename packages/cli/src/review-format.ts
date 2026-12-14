@@ -127,7 +127,7 @@ export function coverDoneWhen(review: Review, expected: string[]): Review {
 
 const STATUS = { met: "✅ met", not_met: "❌ not met", unclear: "❔ can't tell" } as const;
 
-export function reviewComment(review: Review): string {
+export function reviewComment(review: Review, headSha?: string): string {
   const v = verdict(review);
   const lines = [
     "## lightsout review",
@@ -160,9 +160,27 @@ export function reviewComment(review: Review): string {
     "",
     "<sub>Reviewer: a separate Claude session with read-only tools that never saw the build.</sub>",
   );
+  if (headSha) lines.push("", reviewMarker(headSha, v, review.findings.length));
   return lines.join("\n");
 }
 
 function cell(text: string): string {
   return text.replaceAll("|", "\\|").replaceAll("\n", " ");
+}
+
+const MARKER = /<!-- lightsout:review sha=([0-9a-f]{40}) verdict=(clean|flag) findings=(\d+) -->/;
+
+/** A hidden line in the review comment, so a later gate run (a fresh runner) can find the verdict. */
+export function reviewMarker(sha: string, v: "clean" | "flag", findings: number): string {
+  return `<!-- lightsout:review sha=${sha} verdict=${v} findings=${findings} -->`;
+}
+
+/** The verdict a review comment recorded for this exact commit, if it has one. */
+export function parseReviewMarker(
+  body: string,
+  sha: string,
+): { verdict: "clean" | "flag"; findings: number } | undefined {
+  const m = MARKER.exec(body);
+  if (!m || m[1] !== sha) return undefined;
+  return { verdict: m[2] as "clean" | "flag", findings: Number(m[3]) };
 }

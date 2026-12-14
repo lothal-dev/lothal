@@ -89,3 +89,35 @@ export function gateDecision(input: GateInput): GateDecision {
   }
   return { pass: reasons.length === 0, reasons };
 }
+
+export interface CommitCheckRun {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+}
+
+export interface CommitStatus {
+  context: string;
+  state: string;
+}
+
+/**
+ * Every check on the PR's head commit, by name. The PR's own rollup misses checks from runs that
+ * weren't started by a pull_request event (the factory starts CI with workflow_dispatch, because a
+ * push with Actions' token starts nothing), so the commit's check runs and statuses are merged in.
+ * For a name seen more than once, the newest check run wins.
+ */
+export function mergeChecks(
+  rollup: { name: string; conclusion: string }[],
+  checkRuns: CommitCheckRun[],
+  statuses: CommitStatus[],
+): { name: string; conclusion: string }[] {
+  const byName = new Map<string, string>();
+  for (const c of rollup) byName.set(c.name, c.conclusion);
+  for (const r of [...checkRuns].sort((a, b) => a.id - b.id)) {
+    byName.set(r.name, r.status === "completed" ? (r.conclusion ?? "").toUpperCase() : "PENDING");
+  }
+  for (const s of statuses) byName.set(s.context, s.state.toUpperCase());
+  return [...byName].map(([name, conclusion]) => ({ name, conclusion }));
+}

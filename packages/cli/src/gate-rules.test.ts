@@ -9,7 +9,7 @@ import {
   previewPages,
   protectedFiles,
 } from "./config.ts";
-import { gateDecision, type GateInput } from "./gate-rules.ts";
+import { gateDecision, type GateInput, mergeChecks } from "./gate-rules.ts";
 
 const ok: GateInput = {
   isDraft: false,
@@ -318,5 +318,30 @@ describe("previewPages", () => {
         re,
       ),
     ).toEqual(["/", "/ppf"]);
+  });
+});
+
+describe("mergeChecks", () => {
+  it("finds CI started by workflow_dispatch that the PR rollup misses", () => {
+    const merged = mergeChecks(
+      [],
+      [{ id: 1, name: "ready", status: "completed", conclusion: "success" }],
+      [{ context: "deploy/netlify", state: "success" }],
+    );
+    expect(merged).toEqual([
+      { name: "ready", conclusion: "SUCCESS" },
+      { name: "deploy/netlify", conclusion: "SUCCESS" },
+    ]);
+  });
+  it("lets the newest run of a check win", () => {
+    const merged = mergeChecks(
+      [{ name: "ready", conclusion: "FAILURE" }],
+      [
+        { id: 2, name: "ready", status: "in_progress", conclusion: null },
+        { id: 1, name: "ready", status: "completed", conclusion: "failure" },
+      ],
+      [],
+    );
+    expect(merged).toEqual([{ name: "ready", conclusion: "PENDING" }]);
   });
 });
