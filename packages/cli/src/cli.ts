@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import type { Models } from "./config.ts";
 import { doctor } from "./doctor.ts";
+import { syncLabels } from "./labels.ts";
 import { fixPr } from "./fix.ts";
 import { gatePr, reviewFromComments } from "./gate.ts";
 import { reviewPr } from "./review.ts";
@@ -27,6 +28,7 @@ const USAGE = `Usage:
   lightsout gate --pr <n>      Merge (auto mode) or label the PR "would-merge" / "needs-person"
   lightsout triage --issue <n> Check a new issue and ask the author for anything missing
   lightsout doctor             Check this repo is ready for the factory (no model usage)
+  lightsout labels             Create the factory's labels, or update their colours and descriptions
   --skip-ready             doctor: don't run install and ready
 
 run options:
@@ -106,7 +108,7 @@ function number(
 const command = positionals[0];
 if (
   values.help ||
-  !["run", "review", "fix", "gate", "triage", "doctor"].includes(command ?? "") ||
+  !["run", "review", "fix", "gate", "triage", "doctor", "labels"].includes(command ?? "") ||
   (["review", "fix", "gate"].includes(command ?? "") && !values.pr) ||
   (command === "triage" && !values.issue)
 ) {
@@ -124,6 +126,16 @@ const options = {
 };
 
 const repoDir = values["repo-dir"] ?? process.cwd();
+if (command === "labels") {
+  let approval = "factory";
+  try {
+    approval = readFactory(repoDir).label;
+  } catch {
+    // No factory.yaml yet: use the default approval label.
+  }
+  log(`labels: ${syncLabels(repoDir, approval).join(", ")}`);
+  process.exit(0);
+}
 if (command === "doctor")
   process.exit(doctor({ repoDir, skipReady: values["skip-ready"] }) ? 0 : 1);
 if (

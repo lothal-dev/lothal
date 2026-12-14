@@ -43,6 +43,25 @@ gh api -X PUT repos/<owner>/<repo>/actions/permissions/workflow \
   -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
 ```
 
-## 4. Start a build
+## 4. Labels and the board
+
+```bash
+node path/to/lightsout/packages/cli/src/cli.ts labels
+```
+
+This creates the factory's labels, or updates their colours and descriptions. On a board, they map to the usual columns:
+
+| Column      | The issue...                                                    |
+| ----------- | --------------------------------------------------------------- |
+| Backlog     | is open with no `factory` label                                 |
+| To do       | has `factory` (approved); `triaged` means triage found it ready |
+| In progress | has `building`: an agent is on it                               |
+| In review   | has an open pull request, with `needs-person` or `would-merge`  |
+| Done        | is closed by the merged pull request                            |
+| Blocked     | has `needs-info` (the author must answer) or `factory-failed`   |
+
+Moving cards on a GitHub Project board to start builds is planned (lightsout#1). For now, adding the label is how a build starts.
+
+## 5. Start a build
 
 Write an issue with the form, then add the `factory` label. To retry a failed issue, remove `factory-failed` and add `factory` again.
