@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { tokenShape } from "./doctor.ts";
 import { noChangeReason } from "./run-local.ts";
 import { agentEnv } from "./shared.ts";
 
@@ -68,5 +69,21 @@ describe("noChangeReason", () => {
   });
   it("keeps the plain message when the builder didn't fail", () => {
     expect(noChangeReason({ isError: false })).toBe("The builder made no changes.");
+  });
+});
+
+describe("tokenShape", () => {
+  it("never includes the token", () => {
+    const token = "sk-ant-oat01-" + "x".repeat(95);
+    expect(tokenShape(token)).not.toContain("xxxx");
+    expect(tokenShape(token)).toMatch(
+      /subscription token, |subscription token \(claude setup-token\), 108 characters/,
+    );
+  });
+  it("rejects something that isn't a Claude token", () => {
+    expect(() => tokenShape("hello")).toThrow(/doesn't look like a Claude token/);
+  });
+  it("spots a cut-off token", () => {
+    expect(() => tokenShape("sk-ant-oat01-abc")).toThrow(/cut off/);
   });
 });

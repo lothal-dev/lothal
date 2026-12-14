@@ -179,12 +179,13 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
     attempt(
       "Claude token for the factory",
       () => {
-        if (!claudeEnv().CLAUDE_CODE_OAUTH_TOKEN) {
+        const token = claudeEnv().CLAUDE_CODE_OAUTH_TOKEN;
+        if (!token) {
           throw new Error(
             "no LIGHTSOUT_CLAUDE_TOKEN or ~/.lightsout/claude-token: runs would use this machine's login",
           );
         }
-        return "set";
+        return tokenShape(token);
       },
       true,
     ),
@@ -248,4 +249,27 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
       : `lightsout: ${failed.length} problem(s) to fix\n`,
   );
   return failed.length === 0;
+}
+
+/**
+ * Describes a token without revealing it: its length and whether it looks like one from
+ * `claude setup-token`. Throws when it clearly isn't one, so a bad paste shows before a build.
+ */
+export function tokenShape(token: string): string {
+  const kind = token.startsWith("sk-ant-oat")
+    ? "subscription token (claude setup-token)"
+    : token.startsWith("sk-ant-api")
+      ? "API key"
+      : null;
+  if (!kind) {
+    throw new Error(
+      `set, but it doesn't look like a Claude token (${token.length} characters, doesn't start with sk-ant-). Paste the token that claude setup-token prints.`,
+    );
+  }
+  if (token.length < 80) {
+    throw new Error(
+      `${kind}, but only ${token.length} characters: it was probably cut off when copied.`,
+    );
+  }
+  return `${kind}, ${token.length} characters`;
 }
