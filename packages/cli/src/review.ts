@@ -162,6 +162,7 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
       run("gh", ["pr", "comment", String(opts.pr), "--body-file", join(runDir, "comment.md")], cwd);
     record({
       type: "review",
+      model: opts.model ?? null,
       repo,
       pr: opts.pr,
       issue,

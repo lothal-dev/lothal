@@ -28,6 +28,15 @@ build:
   max_cost_usd: 5
   max_minutes: 30
 
+models:
+  # The model for each step, as Claude Code names them (haiku, sonnet, opus, or a full model ID).
+  # Unset steps use the account's default. An issue labelled model:<name> builds with that model.
+  triage: haiku
+  build: sonnet
+  review: sonnet
+  # For a build after a failed one. Leave unset to keep using the build model.
+  # retry: opus
+
 gate:
   # observe: say what would happen, a person merges. auto: the gate merges what passes.
   mode: observe

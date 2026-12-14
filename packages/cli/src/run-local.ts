@@ -2,7 +2,7 @@
 // The script, not the agent, reads GitHub, pushes and opens the PR.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { protectedFiles } from "./config.ts";
+import { buildModel, protectedFiles } from "./config.ts";
 import {
   comment,
   defaultBranch,
@@ -165,7 +165,17 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
 
     const config = readFactory(worktree);
     if (!shellPasses(config.install, worktree)) throw new Error(`${config.install} failed`);
-    const builder = runBuilder(buildPrompt(issue), worktree, config.ready, runDir, opts);
+    const model = buildModel({
+      flag: opts.model,
+      labels: issue.labels,
+      retry: Boolean(issue.failedAt),
+      models: config.models,
+    });
+    if (model) log(`#${n}: building with ${model}`);
+    const builder = runBuilder(buildPrompt(issue), worktree, config.ready, runDir, {
+      ...opts,
+      model,
+    });
 
     // The builder may stop and ask instead of guessing.
     const questionPath = join(worktree, ".lightsout", "question.md");
@@ -272,6 +282,7 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
       costUsd: builder.costUsd ?? null,
       turns: builder.turns ?? null,
       agentError: builder.isError,
+      model: model ?? null,
       minutes: Number(summary.minutes.toFixed(1)),
       pr: prUrl ?? null,
       runDir,

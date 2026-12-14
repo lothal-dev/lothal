@@ -8,6 +8,7 @@ import {
   parseFactoryYaml,
   previewPages,
   protectedFiles,
+  buildModel,
 } from "./config.ts";
 import { gateDecision, type GateInput, mergeChecks } from "./gate-rules.ts";
 
@@ -205,6 +206,7 @@ preview:
       maxFixRounds: undefined,
       maxBudgetUsd: undefined,
       maxMinutes: undefined,
+      models: {},
       reviewFixRounds: 2,
       gateMode: "auto",
       neverAuto: [".github/**", "docs/**"],
@@ -343,5 +345,30 @@ describe("mergeChecks", () => {
       [],
     );
     expect(merged).toEqual([{ name: "ready", conclusion: "PENDING" }]);
+  });
+});
+
+describe("models", () => {
+  it("reads models from factory.yaml and rejects unknown steps", () => {
+    expect(parseFactoryYaml("models:\n  build: sonnet\n  triage: haiku\n").models).toEqual({
+      build: "sonnet",
+      triage: "haiku",
+    });
+    expect(() => parseFactoryYaml("models:\n  deploy: opus\n")).toThrow(/unknown step/);
+  });
+  const models = { build: "sonnet", retry: "opus", review: "sonnet", triage: "haiku" };
+  it("builds with models.build by default", () => {
+    expect(buildModel({ labels: [], retry: false, models })).toBe("sonnet");
+  });
+  it("uses models.retry after a failed build", () => {
+    expect(buildModel({ labels: [], retry: true, models })).toBe("opus");
+  });
+  it("lets a model: label override the config", () => {
+    expect(buildModel({ labels: ["factory", "model:opus"], retry: false, models })).toBe("opus");
+  });
+  it("lets the flag win over everything", () => {
+    expect(buildModel({ flag: "haiku", labels: ["model:opus"], retry: true, models })).toBe(
+      "haiku",
+    );
   });
 });

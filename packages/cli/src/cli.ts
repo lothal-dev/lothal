@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import type { Models } from "./config.ts";
 import { doctor } from "./doctor.ts";
 import { fixPr } from "./fix.ts";
 import { gatePr, reviewFromComments } from "./gate.ts";
@@ -136,6 +137,17 @@ if (
   process.exit(1);
 }
 log(`Claude account: ${claudeAccount()}`);
+const jobStarted = Number(process.env.LIGHTSOUT_JOB_STARTED);
+if (jobStarted) log(`setup took ${Math.round(Date.now() / 1000 - jobStarted)}s`);
+
+/** The models factory.yaml sets per step; empty when it can't be read (the step reports that). */
+function configModels(): Models {
+  try {
+    return readFactory(repoDir).models;
+  } catch {
+    return {};
+  }
+}
 
 const review = (pr: number, post: boolean) =>
   reviewPr({
@@ -143,7 +155,7 @@ const review = (pr: number, post: boolean) =>
     pr,
     post,
     maxBudgetUsd: options.maxBudgetUsd ?? 2,
-    model: values.model,
+    model: values.model ?? configModels().review,
   });
 
 /** After a build: review, let the builder answer the findings, review again, then the gate. */
@@ -155,7 +167,7 @@ function reviewFixGate({ issue, pr, draft }: Opened, limits: AgentLimits, fixRou
     try {
       let result = review(pr, true);
       for (let round = 0; round < fixRounds && result.verdict === "flag"; round++) {
-        if (!fixPr({ repoDir, pr, ...limits })) break;
+        if (!fixPr({ repoDir, pr, ...limits, model: limits.model ?? configModels().build })) break;
         result = review(pr, true);
       }
     } catch (error) {
@@ -176,7 +188,7 @@ try {
       issue: options.issue!,
       formOnly: !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN && process.env.LIGHTSOUT_REQUIRE_TOKEN === "1",
       maxBudgetUsd: options.maxBudgetUsd ?? 1,
-      model: values.model,
+      model: values.model ?? configModels().triage,
     });
   } else if (command === "review") {
     const head = run(
@@ -204,7 +216,7 @@ try {
       model: values.model,
     };
     if (command === "fix") {
-      fixPr({ repoDir, pr: options.pr!, ...limits });
+      fixPr({ repoDir, pr: options.pr!, ...limits, model: values.model ?? config.models.build });
     } else {
       // Each issue goes all the way through the gate before the next one starts, so a later
       // build starts from a base that already holds whatever the gate merged.

@@ -50,6 +50,8 @@ jobs:
       LIGHTSOUT_JOB_MINUTES: "75"
       VP_GIT_HOOKS: "0"
     steps:
+      - name: Note when the job started
+        run: echo "LIGHTSOUT_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - name: Refuse to run without the project's Claude token
         if: inputs.mode != 'doctor'
         run: |
@@ -95,13 +97,38 @@ jobs:
       - name: Install lightsout's own dependencies
         working-directory: .lightsout-kit
         run: pnpm install --prod --frozen-lockfile --ignore-scripts
-      - name: Install Claude Code and the browser for preview screenshots
+      - name: Does this project have deploy previews?
+        id: needs
+        run: |
+          if grep -q '^preview:' factory.yaml 2>/dev/null; then echo "browser=true" >> "$GITHUB_OUTPUT"; else echo "browser=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Cache Claude Code and the browser
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.npm
+          key: lightsout-tools-${{ runner.os }}-v1-${{ github.run_id }}
+          restore-keys: lightsout-tools-${{ runner.os }}-v1-
+      - name: Install Claude Code
         # Outside the project: its devEngines may pin another package manager, which npm refuses.
         working-directory: ${{ runner.temp }}
         run: |
-          npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code playwright@1
-          playwright install --with-deps chromium
+          npm install -g --prefer-offline --no-audit --no-fund --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
           claude --version
+      - name: Set up agent-browser for preview screenshots
+        if: steps.needs.outputs.browser == 'true'
+        working-directory: ${{ runner.temp }}
+        # GitHub's Ubuntu image ships Google Chrome, so agent-browser drives it: no browser download
+        # and no system packages. Only if Chrome is missing does it fetch its own.
+        run: |
+          npm install -g --prefer-offline --no-audit --no-fund agent-browser
+          echo "AGENT_BROWSER_NO_VERSION_CHECK=1" >> "$GITHUB_ENV"
+          CHROME="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          if [ -n "$CHROME" ]; then
+            echo "AGENT_BROWSER_EXECUTABLE_PATH=$CHROME" >> "$GITHUB_ENV"
+            echo "Using $CHROME"
+          else
+            agent-browser install --with-deps
+          fi
       - name: Git identity for factory commits
         run: |
           git config --global user.name "lightsout[bot]"

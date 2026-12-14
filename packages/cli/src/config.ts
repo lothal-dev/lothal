@@ -2,6 +2,14 @@
 // error, never a silent default: the gate must not decide on settings it guessed.
 import { parse } from "yaml";
 
+export interface Models {
+  triage?: string;
+  build?: string;
+  review?: string;
+  /** For a build after a failed one. */
+  retry?: string;
+}
+
 export interface FactoryConfig {
   install: string;
   ready: string;
@@ -22,6 +30,8 @@ export interface FactoryConfig {
   requireReviews: string[];
   /** Workflows to start on the default branch after the gate merges from GitHub Actions. */
   afterMerge: string[];
+  /** The model for each step; unset means Claude Code's default for the account. */
+  models: Models;
   /** Deploy preview for a PR: URL with {pr}, pages always captured, and a regex that maps a changed file to a page. */
   preview?: {
     url: string;
@@ -185,7 +195,25 @@ export function parseFactoryYaml(text: string): FactoryConfig {
       isList,
     ),
     afterMerge: read("gate", gate, "after_merge", [], "a list of workflow files", isList),
+    models: {},
   };
+  const models = section("models");
+  for (const step of ["triage", "build", "review", "retry"] as const) {
+    const value = read<string | undefined>(
+      "models",
+      models,
+      step,
+      undefined,
+      "a model name",
+      isText,
+    );
+    if (value) config.models[step] = value;
+  }
+  for (const key of Object.keys(models)) {
+    if (!["triage", "build", "review", "retry"].includes(key)) {
+      problems.push(`models.${key}: unknown step (use triage, build, review or retry)`);
+    }
+  }
   if ("url" in preview) {
     config.preview = {
       url: read("preview", preview, "url", "", "a URL", isText),
@@ -258,4 +286,21 @@ export function previewPages(files: string[], pages: string[], pageFrom?: string
     }
   }
   return [...found];
+}
+
+/**
+ * The model for a build. A --model flag wins, then a `model:<name>` label on the issue, then
+ * models.retry when an earlier build of this issue failed, then models.build.
+ */
+export function buildModel(opts: {
+  flag?: string;
+  labels: string[];
+  retry: boolean;
+  models: Models;
+}): string | undefined {
+  if (opts.flag) return opts.flag;
+  const fromLabel = opts.labels.find((l) => /^model:\S+$/.test(l))?.slice("model:".length);
+  if (fromLabel) return fromLabel;
+  if (opts.retry && opts.models.retry) return opts.models.retry;
+  return opts.models.build;
 }

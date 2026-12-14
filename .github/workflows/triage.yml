@@ -55,9 +55,16 @@ jobs:
       - name: Install lightsout's own dependencies
         working-directory: .lightsout-kit
         run: pnpm install --prod --frozen-lockfile --ignore-scripts
+      - name: Cache Claude Code
+        if: env.LIGHTSOUT_CLAUDE_TOKEN != ''
+        uses: actions/cache@v5
+        with:
+          path: ~/.npm
+          key: lightsout-tools-${{ runner.os }}-v1-${{ github.run_id }}
+          restore-keys: lightsout-tools-${{ runner.os }}-v1-
       - name: Install Claude Code
         if: env.LIGHTSOUT_CLAUDE_TOKEN != ''
         working-directory: ${{ runner.temp }}
-        run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
+        run: npm install -g --prefer-offline --no-audit --no-fund --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
       - name: Triage
         run: node .lightsout-kit/packages/cli/src/cli.ts triage --issue ${{ inputs.issue }}
