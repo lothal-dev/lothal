@@ -348,7 +348,8 @@ export function reviewFromComments(
   )
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(JSON.parse(line) as string) as { author: string; body: string });
+    // gh prints each @json result as a raw line of JSON.
+    .map((line) => JSON.parse(line) as { author: string; body: string });
   return comments
     .filter((c) => trusted.has(c.author))
     .map((c) => parseReviewMarker(c.body, sha))
