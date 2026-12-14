@@ -127,8 +127,6 @@ export function init(opts: InitOptions): boolean {
         "-X",
         "PUT",
         `repos/${repo}/actions/permissions/workflow`,
-        "-f",
-        "default_workflow_permissions=read",
         "-F",
         "can_approve_pull_request_reviews=true",
       ],
@@ -179,7 +177,7 @@ export function init(opts: InitOptions): boolean {
       [
         "Let GitHub Actions open pull requests (or run init again with --allow-prs):",
         "",
-        `    gh api -X PUT repos/${repo}/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true`,
+        `    gh api -X PUT repos/${repo}/actions/permissions/workflow -F can_approve_pull_request_reviews=true`,
       ].join("\n"),
     );
   }
