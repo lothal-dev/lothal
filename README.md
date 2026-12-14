@@ -18,7 +18,7 @@ From the repo you want the factory in:
 
 ```bash
 git clone https://github.com/mbaljeetsingh/lightsout ~/.lightsout/kit
-pnpm --dir ~/.lightsout/kit install --prod
+pnpm --dir ~/.lightsout/kit install --prod --ignore-scripts
 node ~/.lightsout/kit/packages/cli/src/cli.ts init --allow-prs
 ```
 

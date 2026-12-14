@@ -6,7 +6,7 @@ Lightsout runs in your repo's GitHub Actions, on **your own** Claude account. It
 
 ```bash
 git clone https://github.com/mbaljeetsingh/lightsout ~/.lightsout/kit
-pnpm --dir ~/.lightsout/kit install --prod
+pnpm --dir ~/.lightsout/kit install --prod --ignore-scripts
 cd path/to/your-repo
 node ~/.lightsout/kit/packages/cli/src/cli.ts init --allow-prs
 ```
