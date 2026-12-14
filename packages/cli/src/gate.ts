@@ -223,6 +223,26 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
       ],
       repoDir,
     );
+    // GitHub doesn't run "Fixes #N" for merges made with the Actions token, so close it here.
+    if (issue) {
+      try {
+        run(
+          "gh",
+          [
+            "issue",
+            "close",
+            String(issue),
+            "--reason",
+            "completed",
+            "--comment",
+            `Merged in #${opts.pr}.`,
+          ],
+          repoDir,
+        );
+      } catch {
+        // Already closed, or the token can't: the merge itself stands.
+      }
+    }
     const notes = startAfterMerge(config.afterMerge, state.baseRefName, repoDir);
     comment(
       "pr",
