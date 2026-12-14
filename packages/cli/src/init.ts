@@ -156,7 +156,25 @@ export function init(opts: InitOptions): boolean {
       ].join("\n"),
     );
   }
-  if (!opts.allowPrs) {
+  const canOpenPrs = (() => {
+    try {
+      return (
+        run(
+          "gh",
+          [
+            "api",
+            `repos/${repo}/actions/permissions/workflow`,
+            "--jq",
+            ".can_approve_pull_request_reviews",
+          ],
+          cwd,
+        ) === "true"
+      );
+    } catch {
+      return false;
+    }
+  })();
+  if (!opts.allowPrs && !canOpenPrs) {
     steps.push(
       [
         "Let GitHub Actions open pull requests (or run init again with --allow-prs):",

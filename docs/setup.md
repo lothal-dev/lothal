@@ -2,13 +2,16 @@
 
 Lightsout runs in your repo's GitHub Actions, on **your own** Claude account. It never ships with a token, and a fork never inherits one: GitHub doesn't copy secrets into forks.
 
-## 1. Check the repo is ready
+## 1. Run init
 
 ```bash
-node path/to/lightsout/packages/cli/src/cli.ts doctor
+git clone https://github.com/mbaljeetsingh/lightsout ~/.lightsout/kit
+pnpm --dir ~/.lightsout/kit install --prod
+cd path/to/your-repo
+node ~/.lightsout/kit/packages/cli/src/cli.ts init --allow-prs
 ```
 
-It checks the GitHub login, `factory.yaml`, the issue form, the `factory` label, CI and the `ready` command. It uses no Claude.
+It writes `factory.yaml`, the issue form and the workflows (it keeps any that exist unless you pass `--force`), creates the labels, prints what's left and runs `doctor`. The steps below are what it automates, plus the token, which only you can create.
 
 ## 2. Add your Claude token
 

@@ -14,9 +14,25 @@ A software factory for small teams. Lightsout turns GitHub issues into checked p
 
 ## Setting it up
 
-Lightsout runs in GitHub Actions on your own Claude account: Claude Code is the only supported agent for now. Add your token as the `CLAUDE_CODE_OAUTH_TOKEN` repo secret, from `claude setup-token` (Pro, Max, Team or Enterprise). Forks don't inherit secrets, so each fork sets its own.
+From the repo you want the factory in:
 
-Step by step, with the rules on which token to use where: [docs/setup.md](docs/setup.md).
+```bash
+git clone https://github.com/mbaljeetsingh/lightsout ~/.lightsout/kit
+pnpm --dir ~/.lightsout/kit install --prod
+node ~/.lightsout/kit/packages/cli/src/cli.ts init --allow-prs
+```
+
+`init` does the following:
+
+- Writes `factory.yaml`, guessing the install and ready commands from your lockfile.
+- Writes the issue form and the two workflows, pinned to the kit's commit.
+- Creates the labels and lets GitHub Actions open pull requests.
+- Prints what's left, usually just your Claude token, as copyable commands.
+- Ends with `doctor`.
+
+Then commit and push the new files.
+
+Lightsout runs in GitHub Actions on your own Claude account, and Claude Code is the only supported agent for now. Forks don't inherit secrets, so each fork sets its own token. The full steps, and which token to use where, are in [docs/setup.md](docs/setup.md).
 
 ## What's in here (planned)
 
