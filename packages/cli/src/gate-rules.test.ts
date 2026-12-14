@@ -30,6 +30,15 @@ describe("gateDecision", () => {
     expect(d.reasons).toHaveLength(5);
   });
 
+  it("accepts neutral and skipped checks, such as Netlify's informational ones", () => {
+    const checks = [
+      { name: "ready", conclusion: "SUCCESS" },
+      { name: "Header rules - fc-mono", conclusion: "NEUTRAL" },
+      { name: "Pages changed - fc-mono", conclusion: "SKIPPED" },
+    ];
+    expect(gateDecision({ ...ok, checks }).pass).toBe(true);
+  });
+
   it("waits for CI and for a review", () => {
     expect(gateDecision({ ...ok, checks: [] }).pass).toBe(false);
     expect(gateDecision({ ...ok, checks: [{ name: "ready", conclusion: "" }] }).pass).toBe(false);

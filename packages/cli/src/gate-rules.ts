@@ -23,7 +23,8 @@ export function gateDecision(input: GateInput): GateDecision {
   if (input.isDraft) reasons.push("The PR is a draft: the ready check failed.");
   if (input.checks.length === 0) reasons.push("No CI checks have reported.");
   for (const check of input.checks) {
-    if (check.conclusion !== "SUCCESS")
+    // Netlify and others report informational checks as neutral or skipped: those are fine.
+    if (!["SUCCESS", "NEUTRAL", "SKIPPED"].includes(check.conclusion))
       reasons.push(
         `CI check \`${check.name}\` is ${check.conclusion.toLowerCase() || "still running"}.`,
       );
