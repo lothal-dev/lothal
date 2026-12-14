@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
-import { branchName, gateFiles, labelledAfterLastEdit, parseDoneWhen, prBody } from "./issue.ts";
+import {
+  approvalProblem,
+  branchName,
+  labelledAfterLastEdit,
+  linkedIssue,
+  parseDoneWhen,
+  prBody,
+  type Approval,
+} from "./issue.ts";
 
 const formBody = `### What's wrong or missing
 
@@ -49,22 +57,68 @@ describe("labelledAfterLastEdit", () => {
   });
 });
 
-describe("gateFiles", () => {
-  it("finds workflow, hook, settings and package files", () => {
+describe("approvalProblem", () => {
+  const approved: Approval = {
+    state: "OPEN",
+    labels: ["factory"],
+    labelledAt: "2026-12-14T10:00:00Z",
+    labelledBy: "maintainer",
+    lastEditedAt: "2026-12-14T09:00:00Z",
+  };
+
+  it("approves an open issue that still carries the label", () => {
+    expect(approvalProblem(approved, "factory", false)).toBeUndefined();
+    expect(approvalProblem(approved, "factory", true)).toBeUndefined();
+  });
+
+  it("doesn't build a closed issue or one whose label was taken off again", () => {
+    expect(approvalProblem({ ...approved, state: "CLOSED" }, "factory", false)).toBe("closed");
+    expect(approvalProblem({ ...approved, labels: ["needs-info"] }, "factory", false)).toContain(
+      "not labelled",
+    );
+  });
+
+  it("doesn't build an issue with no label event", () => {
+    expect(approvalProblem({ ...approved, labelledAt: undefined }, "factory", false)).toContain(
+      'no "factory" label event',
+    );
+  });
+
+  it("doesn't build text or a title changed after the label went on", () => {
+    const later = "2026-12-14T11:00:00Z";
+    expect(approvalProblem({ ...approved, lastEditedAt: later }, "factory", false)).toContain(
+      "edited",
+    );
+    expect(approvalProblem({ ...approved, renamedAt: later }, "factory", false)).toContain(
+      "renamed",
+    );
     expect(
-      gateFiles([
-        ".github/workflows/ci.yml",
-        ".claude/settings.json",
-        "apps/web/package.json",
-        "factory.yaml",
-        "packages/calc/src/emi.ts",
-      ]),
-    ).toEqual([
-      ".github/workflows/ci.yml",
-      ".claude/settings.json",
-      "apps/web/package.json",
-      "factory.yaml",
-    ]);
+      approvalProblem({ ...approved, renamedAt: "2026-12-14T09:30:00Z" }, "factory", false),
+    ).toBeUndefined();
+  });
+
+  it("leaves a failed issue out of a backlog run until it is labelled again", () => {
+    const failed = {
+      ...approved,
+      labels: ["factory", "factory-failed"],
+      failedAt: "2026-12-14T10:30:00Z",
+    };
+    expect(approvalProblem(failed, "factory", true)).toContain("earlier run failed");
+    // Asked for by number: a person wants it built now.
+    expect(approvalProblem(failed, "factory", false)).toBeUndefined();
+    // Labelled again after the failure.
+    expect(
+      approvalProblem({ ...failed, labelledAt: "2026-12-14T11:00:00Z" }, "factory", true),
+    ).toBeUndefined();
+  });
+});
+
+describe("linkedIssue", () => {
+  it("reads the issue a PR fixes", () => {
+    expect(linkedIssue("Fixes #7\n\nBuilt by the lightsout factory.")).toBe(7);
+    expect(linkedIssue("closes #12")).toBe(12);
+    expect(linkedIssue("No link here")).toBe(0);
+    expect(linkedIssue(null)).toBe(0);
   });
 });
 

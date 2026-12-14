@@ -1,20 +1,41 @@
 // The reviewer: an independent, read-only Claude session reviews a PR and the script posts the result.
-import { execFileSync, spawnSync } from "node:child_process";
 import {
-  appendFileSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
-  copyFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { previewPages } from "./config.ts";
-import { parseReview, reviewComment, verdict } from "./review-format.ts";
-import { claudeEnv, readFactory } from "./shared.ts";
+import { isPreviewStatus, previewPages } from "./config.ts";
+import { linkedIssue, parseDoneWhen } from "./issue.ts";
+import {
+  coverDoneWhen,
+  parseReview,
+  reviewComment,
+  unreadableReview,
+  verdict,
+  type Review,
+} from "./review-format.ts";
+import {
+  detachedWorktree,
+  errorText,
+  fetchPrHead,
+  log,
+  newRunDir,
+  readFactory,
+  record,
+  removeWorktree,
+  repoName,
+  repoRunsDir,
+  run,
+  runClaude,
+  worktreePath,
+} from "./shared.ts";
 
 export interface ReviewOptions {
   repoDir: string;
@@ -28,24 +49,10 @@ const SKILL = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../../skills/review-diff/SKILL.md",
 );
-const HOME = join(homedir(), ".lightsout");
-
-function run(cmd: string, args: string[], cwd: string): string {
-  return execFileSync(cmd, args, {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 50 * 1024 * 1024,
-  }).trim();
-}
-
-function log(message: string): void {
-  process.stdout.write(`lightsout: ${message}\n`);
-}
 
 /** The issue text saved when the label was added, if this machine ran the build; else the current text. */
 function issueText(repo: string, issue: number, cwd: string): { text: string; snapshot: boolean } {
-  const dir = join(HOME, "runs", repo.replace("/", "__"));
+  const dir = repoRunsDir(repo);
   const runs = existsSync(dir)
     ? readdirSync(dir)
         .filter((d) => d.startsWith(`${issue}-`))
@@ -73,47 +80,33 @@ function issueText(repo: string, issue: number, cwd: string): { text: string; sn
 
 export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; findings: number } {
   const cwd = resolve(opts.repoDir);
-  const repo = run(
-    "gh",
-    ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
-    cwd,
-  );
+  const repo = repoName(cwd);
   const pr = JSON.parse(
-    run(
-      "gh",
-      ["pr", "view", String(opts.pr), "--json", "number,title,body,headRefName,headRefOid"],
-      cwd,
-    ),
+    run("gh", ["pr", "view", String(opts.pr), "--json", "number,title,body,headRefOid"], cwd),
   ) as {
     number: number;
     title: string;
     body: string;
-    headRefName: string;
     headRefOid: string;
   };
-  const issue = Number(/(?:fixes|closes|resolves) #(\d+)/i.exec(pr.body)?.[1]);
+  const issue = linkedIssue(pr.body);
   const spec = issue ? issueText(repo, issue, cwd) : { text: "(no linked issue)", snapshot: false };
   const diff = run("gh", ["pr", "diff", String(opts.pr)], cwd);
 
-  const runDir = join(
-    HOME,
-    "runs",
-    repo.replace("/", "__"),
-    `review-${opts.pr}-${new Date().toISOString().replaceAll(":", "-")}`,
-  );
-  mkdirSync(runDir, { recursive: true });
+  const runDir = newRunDir(repo, `review-${opts.pr}`);
   writeFileSync(join(runDir, "diff.patch"), diff);
 
-  // Check out the PR head so the reviewer can read whole files, not just the diff.
-  const worktree = join(
-    dirname(cwd),
-    ".lightsout-worktrees",
-    `${repo.split("/")[1]}-review-${opts.pr}`,
-  );
-  run("git", ["fetch", "origin", pr.headRefName], cwd);
-  run("git", ["worktree", "add", "--detach", worktree, "FETCH_HEAD"], cwd);
+  // Check out the PR head so the reviewer can read whole files, not just the diff. The checkout
+  // is exactly the commit the verdict is recorded against.
+  const worktree = worktreePath(cwd, repo, `review-${opts.pr}`);
+  fetchPrHead(cwd, pr.number, pr.headRefOid);
+  detachedWorktree(cwd, worktree, pr.headRefOid);
 
   try {
+    // The checkout is code nobody has reviewed. Claude Code would load its settings, and run any
+    // hooks in them, without asking: take them out of this throwaway copy before the session starts.
+    for (const name of ["settings.json", "settings.local.json"])
+      rmSync(join(worktree, ".claude", name), { force: true });
     const preview = capturePreview(repo, pr.number, pr.headRefOid, worktree, runDir, cwd);
     const skill = readFileSync(SKILL, "utf8").replace(/^---[\s\S]*?---\n/, "");
     const prompt = [
@@ -131,60 +124,60 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
       "</diff>",
       preview,
       "CI runs the ready check and the tests on this PR, so you don't need to.",
-      "Reply with the JSON object only.",
+      'Report on every "Done when" line of the issue, each copied word for word. Reply with the JSON object only.',
     ].join("\n\n");
     const args = [
-      "-p",
-      prompt,
-      "--output-format",
-      "json",
       "--disallowedTools",
       "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch",
       "--max-budget-usd",
       String(opts.maxBudgetUsd),
-      "--no-session-persistence",
-      "--strict-mcp-config",
+      // No CLAUDE.md, skills, hooks or agents from the PR's checkout.
+      "--safe-mode",
     ];
     if (opts.model) args.push("--model", opts.model);
     log(`reviewing PR #${pr.number}`);
-    const agent = spawnSync("claude", args, {
+    const reply = runClaude({
+      prompt,
+      args,
       cwd: worktree,
-      encoding: "utf8",
-      maxBuffer: 50 * 1024 * 1024,
-      timeout: 20 * 60 * 1000,
-      env: { ...process.env, ...claudeEnv() },
+      minutes: 20,
+      saveTo: join(runDir, "agent.json"),
     });
-    writeFileSync(join(runDir, "agent.json"), agent.stdout ?? "");
-    const result = JSON.parse(agent.stdout || "{}") as { result?: string; total_cost_usd?: number };
-    const review = parseReview(result.result ?? "");
+    // A reply that can't be read is still a review: one that sends the PR to a person.
+    let review: Review;
+    try {
+      if (reply.isError)
+        throw new Error(`the session ended with an error: ${reply.result.slice(0, 300)}`);
+      review = coverDoneWhen(parseReview(reply.result), issue ? parseDoneWhen(spec.text) : []);
+    } catch (error) {
+      log(`PR #${pr.number}: ${errorText(error)}`);
+      writeFileSync(join(runDir, "reply.txt"), reply.result);
+      review = unreadableReview(errorText(error));
+    }
     writeFileSync(join(runDir, "review.json"), JSON.stringify(review, null, 2));
     const body = reviewComment(review);
     writeFileSync(join(runDir, "comment.md"), body);
     const v = verdict(review);
     if (opts.post)
       run("gh", ["pr", "comment", String(opts.pr), "--body-file", join(runDir, "comment.md")], cwd);
-    appendFileSync(
-      join(HOME, "runs.jsonl"),
-      JSON.stringify({
-        at: new Date().toISOString(),
-        type: "review",
-        repo,
-        pr: opts.pr,
-        issue,
-        verdict: v,
-        findings: review.findings.length,
-        headSha: pr.headRefOid,
-        costUsd: result.total_cost_usd,
-        posted: opts.post,
-        runDir,
-      }) + "\n",
-    );
+    record({
+      type: "review",
+      repo,
+      pr: opts.pr,
+      issue,
+      verdict: v,
+      findings: review.findings.length,
+      headSha: pr.headRefOid,
+      costUsd: reply.costUsd,
+      posted: opts.post,
+      runDir,
+    });
     log(
       `PR #${pr.number}: ${v}, ${review.findings.length} finding(s)${opts.post ? ", posted" : `. Comment saved: ${join(runDir, "comment.md")}`}`,
     );
     return { verdict: v, findings: review.findings.length };
   } finally {
-    run("git", ["worktree", "remove", "--force", worktree], cwd);
+    removeWorktree(cwd, worktree);
   }
 }
 
@@ -213,7 +206,8 @@ function capturePreview(
         cwd,
       ),
     ) as { context: string; state: string }[];
-    state = statuses.find((s) => /deploy-preview/.test(s.context))?.state ?? "pending";
+    state =
+      statuses.find((s) => isPreviewStatus(s.context, config.statusContext))?.state ?? "pending";
     if (state !== "pending") break;
     run("sleep", ["15"], cwd);
   }

@@ -19,11 +19,6 @@ on:
         options: [run, doctor]
         default: run
 
-concurrency:
-  # One factory run at a time: runs share the Claude subscription and the preview builds.
-  group: factory
-  cancel-in-progress: false
-
 permissions:
   contents: write
   pull-requests: write
@@ -35,10 +30,20 @@ permissions:
 jobs:
   factory:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'factory'
+    # One factory run at a time: runs share the Claude subscription and the preview builds.
+    # On the job, not the workflow, so that adding any other label to an issue (which starts this
+    # workflow and then skips the job) can't push a waiting run out of the queue.
+    concurrency:
+      group: factory
+      cancel-in-progress: false
     uses: mbaljeetsingh/lightsout/.github/workflows/factory.yml@<commit sha>
     with:
+      # A label builds the whole backlog (issue 0), not just the issue that was labelled: GitHub
+      # keeps only one waiting run, so the one that survives must pick up every labelled issue.
       # Dispatch inputs arrive as text; the reusable workflow wants a number.
-      issue: ${{ fromJSON(github.event.issue.number || inputs.issue || '0') }}
+      issue: ${{ fromJSON(inputs.issue || '0') }}
       mode: ${{ inputs.mode || 'run' }}
+      # Only if a run stops with "Can't tell which lightsout commit this project pinned":
+      # lightsout-ref: <commit sha>
     secrets:
       claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

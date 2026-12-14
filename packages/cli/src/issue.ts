@@ -1,13 +1,5 @@
 // Pure helpers for the local runner. No I/O here, so they are easy to test.
 
-export const DEFAULT_GATE_PATTERNS = [
-  ".github/",
-  ".claude/",
-  "factory.yaml",
-  "package.json",
-  "pnpm-lock.yaml",
-];
-
 /** The "Done when" lines from an issue written with the factory issue form. */
 export function parseDoneWhen(body: string): string[] {
   const match = /^#{2,4}\s*Done when\s*$([\s\S]*?)(?=^#{2,4}\s|(?![\s\S]))/im.exec(body ?? "");
@@ -32,19 +24,51 @@ export function labelledAfterLastEdit(
   return new Date(lastEditedAt).getTime() <= new Date(labelledAt).getTime();
 }
 
+export interface Approval {
+  state: string;
+  labels: string[];
+  labelledAt?: string;
+  labelledBy?: string;
+  lastEditedAt?: string | null;
+  /** When the title was last changed. */
+  renamedAt?: string;
+  /** When the factory-failed label last went on. */
+  failedAt?: string;
+}
+
+/**
+ * Why an issue isn't approved for a build right now, or undefined when it is. The label event stays
+ * in the issue's history after the label is removed, so the issue's current state is checked too.
+ * A backlog run leaves failed issues alone until someone adds the label again.
+ */
+export function approvalProblem(
+  issue: Approval,
+  label: string,
+  backlog: boolean,
+): string | undefined {
+  if (issue.state !== "OPEN") return "closed";
+  if (!issue.labels.includes(label)) return `not labelled "${label}" any more`;
+  if (!issue.labelledAt || !issue.labelledBy) return `no "${label}" label event found`;
+  if (!labelledAfterLastEdit(issue.lastEditedAt, issue.labelledAt))
+    return "edited after the label went on. Remove and re-add the label to approve the new text.";
+  if (!labelledAfterLastEdit(issue.renamedAt, issue.labelledAt))
+    return "renamed after the label went on. Remove and re-add the label to approve the new title.";
+  if (
+    backlog &&
+    issue.labels.includes("factory-failed") &&
+    !labelledAfterLastEdit(issue.failedAt, issue.labelledAt)
+  )
+    return "an earlier run failed. Remove and re-add the label to retry.";
+  return undefined;
+}
+
 export function branchName(issue: number): string {
   return `factory/issue-${issue}`;
 }
 
-/** Files that are part of the gate: a change to them is always flagged for a person. */
-export function gateFiles(paths: string[], patterns = DEFAULT_GATE_PATTERNS): string[] {
-  return paths.filter((path) =>
-    patterns.some((pattern) =>
-      pattern.endsWith("/")
-        ? path.startsWith(pattern) || path.includes(`/${pattern}`)
-        : path === pattern || path.endsWith(`/${pattern}`),
-    ),
-  );
+/** The issue a PR says it fixes, or 0. */
+export function linkedIssue(prBody: string | null | undefined): number {
+  return Number(/(?:fixes|closes|resolves) #(\d+)/i.exec(prBody ?? "")?.[1] ?? 0);
 }
 
 export interface IssueSnapshot {

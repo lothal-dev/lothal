@@ -1,21 +1,28 @@
 // The fix round: the builder answers the reviewer's findings on the same branch.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   comment,
+  detachedWorktree,
   dispatchCi,
+  errorText,
+  fetchPrHead,
   log,
   newRunDir,
   readFactory,
   readyPasses,
   record,
+  removeWorktree,
   repoName,
   repoRunsDir,
   run,
   runBuilder,
+  shellPasses,
   stagedChanges,
+  worktreePath,
   type AgentLimits,
 } from "./shared.ts";
+import { branchName, linkedIssue } from "./issue.ts";
 import type { Review } from "./review-format.ts";
 
 export interface FixOptions extends AgentLimits {
@@ -84,13 +91,34 @@ export function fixPr(opts: FixOptions): boolean {
   const repoDir = resolve(opts.repoDir);
   const repo = repoName(repoDir);
   const pr = JSON.parse(
-    run("gh", ["pr", "view", String(opts.pr), "--json", "number,body,headRefName"], repoDir),
+    run(
+      "gh",
+      [
+        "pr",
+        "view",
+        String(opts.pr),
+        "--json",
+        "number,body,headRefName,headRefOid,isCrossRepository,isDraft",
+      ],
+      repoDir,
+    ),
   ) as {
     number: number;
     body: string;
     headRefName: string;
+    headRefOid: string;
+    isCrossRepository: boolean;
+    isDraft: boolean;
   };
-  const issue = Number(/(?:fixes|closes|resolves) #(\d+)/i.exec(pr.body)?.[1]);
+  const issue = linkedIssue(pr.body);
+  // The fix is pushed to the PR's branch, so that branch must be the one the factory made for
+  // this issue, in this repo. A fork's PR can name its branch anything, "main" included.
+  if (pr.isCrossRepository || !issue || pr.headRefName !== branchName(issue)) {
+    log(
+      `PR #${pr.number}: not a factory PR (its branch is ${pr.isCrossRepository ? "in a fork" : `${pr.headRefName}, not ${issue ? branchName(issue) : "factory/issue-N"}`}), so no fix round`,
+    );
+    return false;
+  }
   const review = latestReview(repo, pr.number);
   if (!review) {
     log(`PR #${pr.number}: no review to answer. Run lightsout review first`);
@@ -108,27 +136,41 @@ export function fixPr(opts: FixOptions): boolean {
   }
 
   const runDir = newRunDir(repo, `fix-${pr.number}`);
-  const worktree = join(
-    dirname(repoDir),
-    ".lightsout-worktrees",
-    `${repo.split("/")[1]}-fix-${pr.number}`,
-  );
-  run("git", ["fetch", "origin", pr.headRefName], repoDir);
-  run("git", ["worktree", "add", "--detach", worktree, "FETCH_HEAD"], repoDir);
+  const worktree = worktreePath(repoDir, repo, `fix-${pr.number}`);
+  fetchPrHead(repoDir, pr.number, pr.headRefOid);
+  detachedWorktree(repoDir, worktree, pr.headRefOid);
   const started = Date.now();
   try {
-    const config = readFactory(worktree);
-    run("sh", ["-c", config.install], worktree);
+    // The commands come from the default branch's factory.yaml, not from the PR's own copy.
+    const config = readFactory(repoDir);
+    if (!shellPasses(config.install, worktree)) throw new Error(`${config.install} failed`);
     log(`PR #${pr.number}: fixing ${items.length} finding(s)`);
-    const result = runBuilder(fixPrompt(spec, items), worktree, config.ready, runDir, opts);
+    // The checkout is the PR's code, which nobody has reviewed: don't load its Claude settings.
+    const result = runBuilder(fixPrompt(spec, items), worktree, config.ready, runDir, opts, false);
     const readyOk = readyPasses(config.ready, worktree);
     const changes = stagedChanges(worktree);
     let pushed = false;
     if (changes.files.length > 0 && readyOk) {
       run("git", ["commit", "-m", `Address review findings (#${issue})`], worktree);
-      run("git", ["push", "origin", `HEAD:${pr.headRefName}`], worktree);
-      dispatchCi(pr.headRefName, repoDir);
+      // Only onto the commit that was reviewed: if the branch moved, the push is refused.
+      run(
+        "git",
+        [
+          "push",
+          `--force-with-lease=refs/heads/${pr.headRefName}:${pr.headRefOid}`,
+          "origin",
+          `HEAD:refs/heads/${pr.headRefName}`,
+        ],
+        worktree,
+      );
       pushed = true;
+      // ready failed when the PR opened, so it was a draft. It passes now.
+      if (pr.isDraft) run("gh", ["pr", "ready", String(pr.number)], repoDir);
+      try {
+        dispatchCi(pr.headRefName, repoDir);
+      } catch (error) {
+        log(`PR #${pr.number}: couldn't start CI on the fix: ${errorText(error)}`);
+      }
       comment(
         "pr",
         pr.number,
@@ -154,13 +196,13 @@ export function fixPr(opts: FixOptions): boolean {
       readyOk,
       pushed,
       changedLines: changes.lines,
-      costUsd: result.total_cost_usd ?? null,
-      turns: result.num_turns ?? null,
+      costUsd: result.costUsd ?? null,
+      turns: result.turns ?? null,
       minutes: Number(((Date.now() - started) / 60000).toFixed(1)),
       runDir,
     });
     return pushed;
   } finally {
-    run("git", ["worktree", "remove", "--force", worktree], repoDir);
+    removeWorktree(repoDir, worktree);
   }
 }

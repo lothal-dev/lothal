@@ -1,17 +1,17 @@
 // Triage: checks a new issue before a maintainer approves it for the factory.
-import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { extractJson } from "./review-format.ts";
 import { formCheck, TRIAGE_MARKER, triageComment, type Triage } from "./triage-rules.ts";
 import {
-  claudeEnv,
   ensureLabel,
   log,
   newRunDir,
   record,
   repoName,
   run,
+  runClaude,
   setLabel,
 } from "./shared.ts";
 
@@ -29,10 +29,26 @@ export interface TriageOptions {
   formOnly?: boolean;
 }
 
-/** Pulls a JSON object out of the model's reply. */
-function parseJson<T>(text: string): T {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1];
-  return JSON.parse(fenced ?? text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as T;
+/** Reads the model's reply. Anything it left out counts as "not ready", never as ready. */
+export function parseTriage(text: string): Triage {
+  const raw = extractJson(text);
+  const texts = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  return {
+    ready: raw.ready === true,
+    summary: typeof raw.summary === "string" ? raw.summary : "",
+    questions: texts(raw.questions),
+    done_when_problems: (Array.isArray(raw.done_when_problems) ? raw.done_when_problems : [])
+      .filter(
+        (d): d is { line: string; problem: string } =>
+          typeof d?.line === "string" && typeof d?.problem === "string",
+      )
+      .map((d) => ({ line: d.line, problem: d.problem })),
+    size: raw.size === "split" ? "split" : "small",
+    split_into: texts(raw.split_into),
+    duplicate_of: typeof raw.duplicate_of === "number" ? raw.duplicate_of : null,
+    kind: typeof raw.kind === "string" ? raw.kind : "",
+  };
 }
 
 /** Posts the triage comment, or updates the earlier one so the issue doesn't fill with comments. */
@@ -125,32 +141,23 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
     ].join("\n\n");
     const runDir = newRunDir(repo, `triage-${issue.number}`);
     const args = [
-      "-p",
-      prompt,
-      "--output-format",
-      "json",
       "--disallowedTools",
       "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch",
       "--max-budget-usd",
       String(opts.maxBudgetUsd),
-      "--no-session-persistence",
-      "--strict-mcp-config",
     ];
     if (opts.model) args.push("--model", opts.model);
-    const agent = spawnSync("claude", args, {
+    const reply = runClaude({
+      prompt,
+      args,
       cwd,
-      encoding: "utf8",
-      maxBuffer: 20 * 1024 * 1024,
-      timeout: 10 * 60 * 1000,
-      env: { ...process.env, ...claudeEnv() },
+      minutes: 10,
+      saveTo: join(runDir, "agent.json"),
     });
-    writeFileSync(join(runDir, "agent.json"), agent.stdout ?? "");
-    const result = JSON.parse(agent.stdout || "{}") as { result?: string; total_cost_usd?: number };
-    costUsd = result.total_cost_usd;
-    triage = parseJson<Triage>(result.result ?? "");
-    triage.questions ??= [];
-    triage.done_when_problems ??= [];
-    triage.split_into ??= [];
+    costUsd = reply.costUsd;
+    if (reply.isError)
+      throw new Error(`The triage session ended with an error: ${reply.result.slice(0, 300)}`);
+    triage = parseTriage(reply.result);
   }
   // Without the model step, a clean form is as far as triage can vouch.
   const ready = form.ok && (opts.formOnly ? true : Boolean(triage?.ready));

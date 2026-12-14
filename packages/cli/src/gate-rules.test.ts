@@ -1,12 +1,24 @@
 import { describe, expect, it } from "vite-plus/test";
-import { isTestFile, matchGlob, parseFactoryYaml, previewPages } from "./config.ts";
+import {
+  DEFAULT_NEVER_AUTO,
+  FactoryConfigError,
+  isPreviewStatus,
+  isTestFile,
+  matchGlob,
+  parseFactoryYaml,
+  previewPages,
+  protectedFiles,
+} from "./config.ts";
 import { gateDecision, type GateInput } from "./gate-rules.ts";
 
 const ok: GateInput = {
   isDraft: false,
   checks: [{ name: "ready", conclusion: "SUCCESS" }],
+  requiredChecks: ["ready"],
   review: { verdict: "clean", findings: 0 },
+  requireReviews: ["lightsout"],
   files: ["packages/calc/src/sip.ts"],
+  filesComplete: true,
   changedLines: 120,
   maxChangedLines: 300,
   neverAuto: [".github/**", "docs/**", "package.json"],
@@ -49,6 +61,56 @@ describe("gateDecision", () => {
     expect(gateDecision({ ...ok, files: ["apps/web/package.json"] }).pass).toBe(true);
     expect(gateDecision({ ...ok, files: ["package.json"] }).pass).toBe(false);
   });
+
+  it("doesn't take informational checks as proof that CI ran", () => {
+    const netlify = [
+      { name: "Header rules - fc-mono", conclusion: "NEUTRAL" },
+      { name: "Pages changed - fc-mono", conclusion: "SKIPPED" },
+      { name: "netlify/fc-mono/deploy-preview", conclusion: "SUCCESS" },
+    ];
+    const d = gateDecision({ ...ok, checks: netlify });
+    expect(d.pass).toBe(false);
+    expect(d.reasons).toEqual(["Required check `ready` hasn't run."]);
+  });
+
+  it("needs every required check to succeed, not just to finish", () => {
+    for (const conclusion of ["NEUTRAL", "SKIPPED", "FAILURE", "CANCELLED", ""]) {
+      expect(gateDecision({ ...ok, checks: [{ name: "ready", conclusion }] }).pass).toBe(false);
+    }
+    const twice = [
+      { name: "ready", conclusion: "SUCCESS" },
+      { name: "ready", conclusion: "FAILURE" },
+    ];
+    expect(gateDecision({ ...ok, checks: twice }).pass).toBe(false);
+  });
+
+  it("finds a required check that a reusable workflow reports", () => {
+    const checks = [{ name: "ci / ready", conclusion: "SUCCESS" }];
+    expect(gateDecision({ ...ok, checks }).pass).toBe(true);
+    expect(gateDecision({ ...ok, checks: [{ name: "already", conclusion: "SUCCESS" }] }).pass).toBe(
+      false,
+    );
+  });
+
+  it("never passes when factory.yaml names no required check", () => {
+    const d = gateDecision({ ...ok, requiredChecks: [] });
+    expect(d.pass).toBe(false);
+    expect(d.reasons[0]).toContain("gate.required_checks");
+  });
+
+  it("never passes when it can't see the whole change", () => {
+    expect(gateDecision({ ...ok, filesComplete: false }).pass).toBe(false);
+  });
+
+  it("never passes on a size limit that isn't a number", () => {
+    expect(gateDecision({ ...ok, changedLines: 99999, maxChangedLines: NaN }).pass).toBe(false);
+  });
+
+  it("waits for a person when factory.yaml asks for a reviewer the gate can't check", () => {
+    const d = gateDecision({ ...ok, requireReviews: ["coderabbit", "lightsout"] });
+    expect(d.pass).toBe(false);
+    expect(d.reasons[0]).toContain("coderabbit");
+  });
 });
 
 describe("isTestFile", () => {
@@ -67,6 +129,44 @@ describe("matchGlob", () => {
     expect(matchGlob("apps/web/src/routes/sip.tsx", "apps/web/src/*.tsx")).toBe(false);
     expect(matchGlob("apps/web/src/router.tsx", "apps/web/src/*.tsx")).toBe(true);
     expect(matchGlob("factory.yaml", "factory.yaml")).toBe(true);
+  });
+
+  it("matches **/ at the root too", () => {
+    expect(matchGlob("package.json", "**/package.json")).toBe(true);
+    expect(matchGlob("apps/web/package.json", "**/package.json")).toBe(true);
+    expect(matchGlob("xpackage.json", "**/package.json")).toBe(false);
+    expect(matchGlob("migrations/001.sql", "**/migrations/**")).toBe(true);
+    expect(matchGlob("supabase/migrations/001.sql", "**/migrations/**")).toBe(true);
+  });
+
+  it("treats a folder written without a glob as everything inside it", () => {
+    expect(matchGlob("supabase/migrations/001.sql", "supabase/migrations")).toBe(true);
+    expect(matchGlob(".github/workflows/ci.yml", ".github/")).toBe(true);
+    expect(matchGlob("./src/a.ts".slice(2), "./src/**")).toBe(true);
+    expect(matchGlob("supabase/migrations-old/001.sql", "supabase/migrations")).toBe(false);
+  });
+});
+
+describe("the default protected list", () => {
+  it("covers the files that decide whether the checks mean anything", () => {
+    const files = [
+      ".github/workflows/ci.yml",
+      ".claude/settings.json",
+      "apps/web/.claude/settings.json",
+      "factory.yaml",
+      "package.json",
+      "apps/web/package.json",
+      "pnpm-lock.yaml",
+      "vite.config.ts",
+      "apps/web/vite.config.ts",
+      "tsconfig.json",
+      "packages/calc/tsconfig.build.json",
+      "AGENTS.md",
+      "CLAUDE.md",
+    ];
+    expect(protectedFiles([...files, "packages/calc/src/emi.ts"], DEFAULT_NEVER_AUTO)).toEqual(
+      files,
+    );
   });
 });
 
@@ -93,21 +193,29 @@ preview:
   url: https://deploy-preview-{pr}--fc-mono.netlify.app
   pages:
     - "/"
-  page_from: "^apps/web/src/routes/(?!home)([a-z0-9-]+)\\.tsx$"
+  page_from: '^apps/web/src/routes/(?!home)([a-z0-9-]+)\\.tsx$'
 `;
 
   it("reads the keys the factory needs", () => {
     expect(parseFactoryYaml(yaml)).toEqual({
       install: "pnpm install",
       ready: "pnpm ready",
+      label: "factory",
       maxChangedLines: 300,
+      maxFixRounds: undefined,
+      maxBudgetUsd: undefined,
+      maxMinutes: undefined,
       reviewFixRounds: 2,
       gateMode: "auto",
       neverAuto: [".github/**", "docs/**"],
+      requiredChecks: [],
+      requireReviews: ["coderabbit"],
+      afterMerge: [],
       preview: {
         url: "https://deploy-preview-{pr}--fc-mono.netlify.app",
         pages: ["/"],
         pageFrom: "^apps/web/src/routes/(?!home)([a-z0-9-]+)\\.tsx$",
+        statusContext: undefined,
       },
     });
   });
@@ -117,6 +225,86 @@ preview:
     expect(config.gateMode).toBe("observe");
     expect(config.neverAuto).toContain("factory.yaml");
     expect(config.maxChangedLines).toBe(200);
+    expect(config.requireReviews).toEqual(["lightsout"]);
+    expect(config.preview).toBeUndefined();
+  });
+
+  it("reads the build limits, the label and the gate's checks", () => {
+    const config = parseFactoryYaml(
+      [
+        "intake: { label: build-me }",
+        "build: { max_fix_rounds: 0, max_cost_usd: 1.5, max_minutes: 10 }",
+        "gate:",
+        "  required_checks: [ready, 'ci / e2e']",
+        "  after_merge: [deploy.yml]",
+        "preview: { url: 'https://x/{pr}', status_context: netlify }",
+      ].join("\n"),
+    );
+    expect(config.label).toBe("build-me");
+    expect([config.maxFixRounds, config.maxBudgetUsd, config.maxMinutes]).toEqual([0, 1.5, 10]);
+    expect(config.requiredChecks).toEqual(["ready", "ci / e2e"]);
+    expect(config.afterMerge).toEqual(["deploy.yml"]);
+    expect(config.preview?.statusContext).toBe("netlify");
+  });
+
+  it("reads every way YAML can write the protected list", () => {
+    const want = [".github/**", "supabase/migrations/**"];
+    const layouts = [
+      'gate:\n  never_auto:\n    - ".github/**"\n    - supabase/migrations/**\n',
+      // List items level with the key.
+      'gate:\n  never_auto:\n  - ".github/**"\n  - supabase/migrations/**\n',
+      // An inline list.
+      'gate:\n  never_auto: [".github/**", "supabase/migrations/**"]\n',
+      // Comments after an item and at the start of a line inside the section.
+      'gate:\n# what a person must see\n  never_auto:\n    - ".github/**"  # workflows\n    - supabase/migrations/**\n',
+    ];
+    for (const layout of layouts) expect(parseFactoryYaml(layout).neverAuto).toEqual(want);
+  });
+
+  it("strips quotes from commands", () => {
+    expect(parseFactoryYaml('project:\n  ready: "pnpm ready"\n').ready).toBe("pnpm ready");
+  });
+
+  it("refuses a file it can't read instead of guessing", () => {
+    const bad = [
+      "intake:\n  max_changed_lines: 3OO\n",
+      "intake:\n  max_changed_lines: -5\n",
+      "gate:\n  mode: enforce\n",
+      "gate:\n  never_auto:\n",
+      "gate:\n  never_auto: .github/**\n",
+      "gate:\n  required_checks: ready\n",
+      "gate: auto\n",
+      "project:\n  ready:\n",
+      "build:\n  max_minutes: lots\n",
+      "preview:\n  url: https://x\n  page_from: '('\n",
+      "gate: {mode: auto\n",
+      "- just\n- a list\n",
+    ];
+    for (const text of bad) expect(() => parseFactoryYaml(text)).toThrow(FactoryConfigError);
+  });
+
+  it("says how to fix a regular expression written in double quotes", () => {
+    const text = 'preview:\n  url: https://x\n  page_from: "^routes/([a-z]+)\\.tsx$"\n';
+    expect(() => parseFactoryYaml(text)).toThrow("single quotes");
+  });
+
+  it("names every problem at once", () => {
+    try {
+      parseFactoryYaml("intake:\n  max_changed_lines: many\ngate:\n  mode: enforce\n");
+      expect.unreachable();
+    } catch (error) {
+      expect((error as FactoryConfigError).problems).toHaveLength(2);
+    }
+  });
+});
+
+describe("isPreviewStatus", () => {
+  it("knows Netlify's status without any setting, and follows the setting when there is one", () => {
+    expect(isPreviewStatus("deploy/netlify")).toBe(true);
+    expect(isPreviewStatus("netlify/fc-mono/deploy-preview")).toBe(true);
+    expect(isPreviewStatus("ci/ready")).toBe(false);
+    expect(isPreviewStatus("vercel", "vercel")).toBe(true);
+    expect(isPreviewStatus("deploy/netlify", "vercel")).toBe(false);
   });
 });
 

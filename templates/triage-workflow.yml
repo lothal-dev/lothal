@@ -21,5 +21,7 @@ jobs:
     uses: mbaljeetsingh/lightsout/.github/workflows/triage.yml@<commit sha>
     with:
       issue: ${{ github.event.issue.number }}
+      # Only if a run stops with "Can't tell which lightsout commit this project pinned":
+      # lightsout-ref: <commit sha>
     secrets:
       claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

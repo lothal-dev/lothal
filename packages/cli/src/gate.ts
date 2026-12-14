@@ -1,10 +1,13 @@
 // The gate: decides whether a factory PR merges by itself or waits for a person.
 import { resolve } from "node:path";
 import { isTestFile } from "./config.ts";
-import { gateDecision } from "./gate-rules.ts";
+import { gateDecision, isCheck } from "./gate-rules.ts";
+import { linkedIssue } from "./issue.ts";
 import {
   comment,
+  dispatchWorkflow,
   ensureLabel,
+  errorText,
   log,
   readFactory,
   record,
@@ -22,12 +25,12 @@ export interface GateOptions {
 
 interface PrState {
   number: number;
+  state: string;
   isDraft: boolean;
   headRefOid: string;
-  additions: number;
-  deletions: number;
+  baseRefName: string;
   body: string;
-  files: { path: string; additions: number; deletions: number }[];
+  changedFiles: number;
   statusCheckRollup: {
     name?: string;
     context?: string;
@@ -35,6 +38,14 @@ interface PrState {
     conclusion?: string;
     state?: string;
   }[];
+}
+
+interface PrFile {
+  path: string;
+  /** The old path, when the file was renamed. */
+  previous: string | null;
+  additions: number;
+  deletions: number;
 }
 
 function prState(pr: number, cwd: string): PrState {
@@ -46,11 +57,29 @@ function prState(pr: number, cwd: string): PrState {
         "view",
         String(pr),
         "--json",
-        "number,isDraft,headRefOid,additions,deletions,body,files,statusCheckRollup",
+        "number,state,isDraft,headRefOid,baseRefName,body,changedFiles,statusCheckRollup",
       ],
       cwd,
     ),
   ) as PrState;
+}
+
+/** Every changed file. `gh pr view --json files` stops at 100, so this pages through the API. */
+function prFiles(repo: string, pr: number, cwd: string): PrFile[] {
+  return run(
+    "gh",
+    [
+      "api",
+      "--paginate",
+      `repos/${repo}/pulls/${pr}/files?per_page=100`,
+      "--jq",
+      ".[] | {path: .filename, previous: (.previous_filename // null), additions, deletions} | tojson",
+    ],
+    cwd,
+  )
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as PrFile);
 }
 
 function checksOf(state: PrState): { name: string; conclusion: string }[] {
@@ -60,23 +89,38 @@ function checksOf(state: PrState): { name: string; conclusion: string }[] {
   }));
 }
 
+/** True while a required check hasn't appeared yet or any check is still running. */
+function stillWaiting(state: PrState, requiredChecks: string[]): boolean {
+  const checks = checksOf(state);
+  return (
+    requiredChecks.some((wanted) => !checks.some((c) => isCheck(c.name, wanted))) ||
+    checks.some((c) => ["", "PENDING", "EXPECTED"].includes(c.conclusion))
+  );
+}
+
 export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
   const repoDir = resolve(opts.repoDir);
   const repo = repoName(repoDir);
   const config = readFactory(repoDir);
 
-  // Wait for CI so the gate decides on finished checks.
+  // Wait for CI so the gate decides on finished checks. With no required check named, the gate
+  // can't pass anyway, so there is nothing to wait for.
   let state = prState(opts.pr, repoDir);
+  if (state.state !== "OPEN") {
+    log(`PR #${opts.pr}: ${state.state.toLowerCase()}, nothing to gate`);
+    return { pass: false, merged: false };
+  }
   const deadline = Date.now() + (opts.waitSeconds ?? 600) * 1000;
   while (
-    (checksOf(state).length === 0 ||
-      checksOf(state).some((c) => c.conclusion === "" || c.conclusion === "PENDING")) &&
+    config.requiredChecks.length > 0 &&
+    stillWaiting(state, config.requiredChecks) &&
     Date.now() < deadline
   ) {
     run("sleep", ["15"], repoDir);
     state = prState(opts.pr, repoDir);
   }
 
+  const files = prFiles(repo, opts.pr, repoDir);
   const review = records()
     .filter(
       (r) =>
@@ -89,9 +133,12 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
   const decision = gateDecision({
     isDraft: state.isDraft,
     checks: checksOf(state),
+    requiredChecks: config.requiredChecks,
     review,
-    files: state.files.map((f) => f.path),
-    changedLines: state.files
+    requireReviews: config.requireReviews,
+    files: files.flatMap((f) => (f.previous ? [f.path, f.previous] : [f.path])),
+    filesComplete: files.length === state.changedFiles,
+    changedLines: files
       .filter((f) => !isTestFile(f.path))
       .reduce((sum, f) => sum + f.additions + f.deletions, 0),
     maxChangedLines: config.maxChangedLines,
@@ -100,15 +147,34 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
 
   ensureLabel("needs-person", "d93f0b", "The factory gate wants a person to look", repoDir);
   ensureLabel("would-merge", "0e8a16", "The gate would merge this (observe mode)", repoDir);
-  const issue = Number(/(?:fixes|closes|resolves) #(\d+)/i.exec(state.body)?.[1]);
+  const issue = linkedIssue(state.body);
+  const passed =
+    "the required checks passed, the review is clean, no protected files, within the size limit";
   let merged = false;
   if (decision.pass && config.gateMode === "auto") {
-    run("gh", ["pr", "merge", String(opts.pr), "--squash", "--delete-branch"], repoDir);
+    // Merge exactly the commit that was checked: a push that lands in between makes this fail.
+    run(
+      "gh",
+      [
+        "pr",
+        "merge",
+        String(opts.pr),
+        "--squash",
+        "--delete-branch",
+        "--match-head-commit",
+        state.headRefOid,
+      ],
+      repoDir,
+    );
     merged = true;
+    const notes = startAfterMerge(config.afterMerge, state.baseRefName, repoDir);
     comment(
       "pr",
       opts.pr,
-      "## lightsout gate\n\n**Merged by the gate:** CI passed, the review is clean, no protected files, within the size limit. It goes into the audit sample.",
+      [
+        `## lightsout gate\n\n**Merged by the gate:** ${passed}. It goes into the audit sample.`,
+        ...notes,
+      ].join("\n\n"),
       repoDir,
     );
   } else if (decision.pass) {
@@ -128,7 +194,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
     comment(
       "pr",
       opts.pr,
-      "## lightsout gate (observe mode)\n\n**Would merge:** CI passed, the review is clean, no protected files, within the size limit. A person merges while the gate is in observe mode.",
+      `## lightsout gate (observe mode)\n\n**Would merge:** ${passed}. A person merges while the gate is in observe mode.`,
       repoDir,
     );
   } else {
@@ -185,4 +251,25 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
     headSha: state.headRefOid,
   });
   return { pass: decision.pass, merged };
+}
+
+/**
+ * A merge made with GitHub Actions' own token doesn't start the project's push workflows, so the
+ * deploy and CI on the default branch would silently not run. In Actions, start the workflows
+ * factory.yaml lists under gate.after_merge. Returns a note for each one that couldn't start.
+ */
+function startAfterMerge(workflows: string[], base: string, cwd: string): string[] {
+  if (process.env.GITHUB_ACTIONS !== "true") return [];
+  const notes: string[] = [];
+  for (const workflow of workflows) {
+    try {
+      dispatchWorkflow(workflow, base, cwd);
+    } catch (error) {
+      log(`couldn't start ${workflow} on ${base}: ${errorText(error)}`);
+      notes.push(
+        `**\`${workflow}\` didn't start on \`${base}\`** after the merge (${errorText(error).split("\n").at(-1)}). Start it by hand.`,
+      );
+    }
+  }
+  return notes;
 }

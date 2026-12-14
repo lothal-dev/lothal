@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseReview, reviewComment, verdict, type Review } from "./review-format.ts";
+import {
+  coverDoneWhen,
+  extractJson,
+  parseReview,
+  reviewComment,
+  unreadableReview,
+  verdict,
+  type Review,
+} from "./review-format.ts";
 
 const clean: Review = {
   done_when: [{ line: "₹1,000 gives ₹12,809", status: "met", evidence: "sip.test.ts:17" }],
@@ -47,6 +55,83 @@ describe("parseReview", () => {
 
   it("rejects a reply without the required fields", () => {
     expect(() => parseReview('{"summary":"x"}')).toThrow();
+    expect(() => parseReview("I couldn't review this.")).toThrow();
+    expect(() =>
+      parseReview(JSON.stringify({ ...clean, findings: [{ severity: "major" }] })),
+    ).toThrow("problem");
+  });
+
+  it("reads bare JSON whose text quotes a code fence", () => {
+    const finding = {
+      severity: "major",
+      file: "a.ts",
+      line: 3,
+      problem: "Returns NaN for:\n```ts\nemi(0, 9, 20)\n```",
+      confidence: "high",
+    };
+    const review = parseReview(JSON.stringify({ ...clean, findings: [finding] }));
+    expect(review.findings[0]!.problem).toContain("emi(0, 9, 20)");
+  });
+
+  it("turns a missing or unknown value into the one that gets a person's attention", () => {
+    const review = parseReview(
+      JSON.stringify({
+        done_when: [{ line: "one" }, { line: "two", status: "probably", evidence: 4 }],
+        findings: [{ problem: "breaks" }],
+      }),
+    );
+    expect(review.done_when).toEqual([
+      { line: "one", status: "unclear", evidence: "" },
+      { line: "two", status: "unclear", evidence: "" },
+    ]);
+    expect(review.findings).toEqual([
+      { severity: "major", file: "", line: 0, problem: "breaks", confidence: "medium" },
+    ]);
+    expect(verdict(review)).toBe("flag");
+    expect(reviewComment(review)).toContain("can't tell");
+  });
+});
+
+describe("extractJson", () => {
+  it("returns the object and refuses anything else", () => {
+    expect(extractJson('{"a":1}')).toEqual({ a: 1 });
+    expect(extractJson('Sure:\n```json\n{"a":1}\n```\nDone.')).toEqual({ a: 1 });
+    expect(() => extractJson("[1, 2]")).toThrow();
+    expect(() => extractJson("")).toThrow();
+  });
+});
+
+describe("coverDoneWhen", () => {
+  const lines = ["₹1,000 gives ₹12,809", "The page shows total interest"];
+
+  it("flags a review that left out one of the issue's lines", () => {
+    const covered = coverDoneWhen(clean, lines);
+    expect(verdict(clean)).toBe("clean");
+    expect(verdict(covered)).toBe("flag");
+    expect(covered.done_when[1]).toEqual({
+      line: "The page shows total interest",
+      status: "unclear",
+      evidence: "The reviewer didn't report on this line.",
+    });
+  });
+
+  it("accepts a review that answers every line, whatever its punctuation", () => {
+    const review: Review = {
+      ...clean,
+      done_when: [
+        { line: "- [ ] ₹1,000 gives ₹12,809.", status: "met", evidence: "sip.test.ts:17" },
+        { line: "the page shows **total interest**", status: "met", evidence: "sip.tsx:40" },
+      ],
+    };
+    expect(coverDoneWhen(review, lines)).toBe(review);
+    expect(verdict(coverDoneWhen(review, lines))).toBe("clean");
+  });
+});
+
+describe("unreadableReview", () => {
+  it("always needs a person", () => {
+    expect(verdict(unreadableReview("no JSON"))).toBe("flag");
+    expect(reviewComment(unreadableReview("no JSON"))).toContain("needs a person");
   });
 });
 

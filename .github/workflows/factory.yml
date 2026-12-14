@@ -21,6 +21,11 @@ on:
         required: false
         type: string
         default: ci.yml
+      lightsout-ref:
+        description: The lightsout commit to run. Only needed if GitHub doesn't tell the workflow which commit the project pinned
+        required: false
+        type: string
+        default: ""
     secrets:
       claude-token:
         description: Token from `claude setup-token` for the subscription the factory runs on
@@ -36,6 +41,8 @@ jobs:
       LIGHTSOUT_DISPATCH_CI: ${{ inputs.ci-workflow }}
       # Never fall back to another Claude login: no token, no run.
       LIGHTSOUT_REQUIRE_TOKEN: "1"
+      # Same as timeout-minutes above: the run stops taking new issues that may not finish in time.
+      LIGHTSOUT_JOB_MINUTES: "75"
       VP_GIT_HOOKS: "0"
     steps:
       - name: Refuse to run without the project's Claude token
@@ -45,22 +52,44 @@ jobs:
             echo "::error::Set the CLAUDE_CODE_OAUTH_TOKEN secret (from claude setup-token). Nothing was run."
             exit 1
           fi
+      - name: Find the lightsout version the project pinned
+        # Never fall back to lightsout's main: the gate's code must be the commit the project chose.
+        id: kit
+        env:
+          PINNED: ${{ inputs.lightsout-ref || github.job_workflow_sha }}
+        run: |
+          if [ -z "$PINNED" ]; then
+            echo "::error::Can't tell which lightsout commit this project pinned. Pass it to the workflow as lightsout-ref."
+            exit 1
+          fi
+          echo "ref=$PINNED" >> "$GITHUB_OUTPUT"
       - name: Check out the project
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # The token stays out of .git/config, where the builder agent could read it.
+          persist-credentials: false
       - name: Check out lightsout at the version the project pinned
         uses: actions/checkout@v7
         with:
           repository: mbaljeetsingh/lightsout
-          ref: ${{ github.job_workflow_sha || 'main' }}
+          ref: ${{ steps.kit.outputs.ref }}
           path: .lightsout-kit
+          persist-credentials: false
+      - name: Let the runner's own git commands use the token
+        # git asks gh, and gh reads GH_TOKEN. Agent sessions run without GH_TOKEN, so they can't push.
+        run: |
+          git config --global credential.https://github.com.helper ""
+          git config --global --add credential.https://github.com.helper "!gh auth git-credential"
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: .lightsout-kit/package.json
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+      - name: Install lightsout's own dependencies
+        working-directory: .lightsout-kit
+        run: pnpm install --prod --frozen-lockfile --ignore-scripts
       - name: Install Claude Code and the browser for preview screenshots
         # Outside the project: its devEngines may pin another package manager, which npm refuses.
         working-directory: ${{ runner.temp }}

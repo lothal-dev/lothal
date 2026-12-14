@@ -29,22 +29,35 @@ build:
   max_minutes: 30
 
 gate:
-  # observe: say what would happen, a person merges. enforce: merge kinds of change that have earned it.
+  # observe: say what would happen, a person merges. auto: the gate merges what passes.
   mode: observe
-  # Never merge by themselves, whatever the audit record says.
+  # The CI checks that must run and pass on a PR, by job name. Without at least one, the gate
+  # never passes: other checks (deploy previews and the like) can be green when CI never ran.
+  required_checks:
+    - ready
+  # Never merge by themselves, whatever the audit record says. A folder covers everything in it;
+  # "**/name" matches at any depth, the root included. This list replaces the built-in one.
   never_auto:
     - ".github/**"
-    - ".claude/**"
+    - "**/.claude/**"
     - "factory.yaml"
-    - "package.json"
+    - "**/package.json"
     - "pnpm-lock.yaml"
-  # Wait for every reviewer listed here to finish before any merge. A real finding from any of them flags the PR.
-  # Options: coderabbit, copilot (Copilot code review), claude (Claude review), codex (@codex review),
-  # lightsout (the review-diff skill, run as a separate agent). Use at least one.
+    - "pnpm-workspace.yaml"
+    - "**/vite.config.*"
+    - "**/tsconfig*.json"
+    - "**/AGENTS.md"
+    - "**/CLAUDE.md"
+  # Workflows to start on the default branch after the gate merges from GitHub Actions. A merge
+  # made with Actions' own token doesn't start "on: push" workflows, so list the deploy and CI
+  # workflows here. Each needs a workflow_dispatch trigger.
+  after_merge: []
+  # Reviewers that must finish before any merge. The gate can check "lightsout" (the review-diff
+  # skill, run as a separate agent). It can't check coderabbit, copilot, claude or codex yet:
+  # listing one of those sends every PR to a person.
   # The reviewer should not be the builder: a separate session at least, ideally a different vendor.
   require_reviews:
-    - coderabbit
-    # - lightsout
+    - lightsout
   # Model for the review-diff skill when "lightsout" is listed. Pick a different vendor from build.agent where possible.
   review_agent: claude-code
 

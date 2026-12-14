@@ -4,9 +4,17 @@ import { doctor } from "./doctor.ts";
 import { fixPr } from "./fix.ts";
 import { gatePr } from "./gate.ts";
 import { reviewPr } from "./review.ts";
-import { runLocal } from "./run-local.ts";
+import { runLocal, type Opened } from "./run-local.ts";
 import { triageIssue } from "./triage.ts";
-import { claudeAccount, claudeEnv, log, readFactory, reportFailure } from "./shared.ts";
+import {
+  claudeAccount,
+  claudeEnv,
+  errorText,
+  log,
+  readFactory,
+  reportFailure,
+  type AgentLimits,
+} from "./shared.ts";
 
 const USAGE = `Usage:
   lightsout run [options]      Build each open issue labelled "factory", then review, fix and gate its PR
@@ -20,11 +28,12 @@ const USAGE = `Usage:
 run options:
   --repo-dir <path>        Repository to work on (default: current directory)
   --issue <n>              Only this issue
-  --label <name>           Label that approves a build (default: factory)
+  --label <name>           Label that approves a build (default: factory.yaml, else factory)
   --dry-run                Build and check, but don't commit, push or open a PR
-  --max-fix-rounds <n>     Times a failed ready check sends the agent back (default: 2)
-  --max-budget-usd <n>     Spending cap per run when using an API key (default: 5; review: 2)
-  --max-minutes <n>        Time cap per run (default: 30)
+  --max-fix-rounds <n>     Times a failed ready check sends the agent back (default: factory.yaml, else 2)
+  --max-budget-usd <n>     Spending cap per run when using an API key (default: factory.yaml, else 5; review: 2)
+  --max-minutes <n>        Time cap per build (default: factory.yaml, else 30)
+  --job-minutes <n>        Time limit of the whole job: stop taking new issues that may not finish in it
   --max-changed-lines <n>  Size above which the PR is marked oversized (default: factory.yaml, else 200)
   --model <name>           Model for the builder or reviewer
   --build-only             Stop after opening the PR (no review, fix or gate)
@@ -44,16 +53,50 @@ const { positionals, values } = parseArgs({
     post: { type: "boolean", default: false },
     "build-only": { type: "boolean", default: false },
     "skip-ready": { type: "boolean", default: false },
-    label: { type: "string", default: "factory" },
+    label: { type: "string" },
     "dry-run": { type: "boolean", default: false },
-    "max-fix-rounds": { type: "string", default: "2" },
+    "max-fix-rounds": { type: "string" },
     "max-budget-usd": { type: "string" },
-    "max-minutes": { type: "string", default: "30" },
+    "max-minutes": { type: "string" },
     "max-changed-lines": { type: "string" },
+    "job-minutes": { type: "string" },
     model: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
 });
+
+function stop(message: string): never {
+  process.stderr.write(`lightsout: ${message}\n\n${USAGE}`);
+  process.exit(1);
+}
+
+type NumberOption =
+  | "issue"
+  | "pr"
+  | "max-fix-rounds"
+  | "max-budget-usd"
+  | "max-minutes"
+  | "max-changed-lines"
+  | "job-minutes";
+
+/**
+ * A numeric option, or undefined when it wasn't given. Anything that isn't a plain number stops
+ * the command: "--issue '#12'" must never turn into "no issue given" and build the whole backlog.
+ */
+function number(
+  name: NumberOption,
+  kind: "whole" | "amount" = "whole",
+  min = 1,
+): number | undefined {
+  const text = values[name] ?? (name === "job-minutes" ? process.env.LIGHTSOUT_JOB_MINUTES : "");
+  if (text === undefined || text === "") return undefined;
+  const ok = kind === "whole" ? /^\d+$/.test(text) : /^\d+(\.\d+)?$/.test(text);
+  if (!ok || Number(text) < min || (kind === "amount" && Number(text) <= 0))
+    stop(
+      `--${name} must be a ${kind === "whole" ? `whole number of ${min} or more` : "number above 0"}, not "${text}"`,
+    );
+  return Number(text);
+}
 
 const command = positionals[0];
 if (
@@ -65,6 +108,15 @@ if (
   process.stdout.write(USAGE);
   process.exit(values.help ? 0 : 1);
 }
+const options = {
+  issue: number("issue"),
+  pr: number("pr"),
+  maxFixRounds: number("max-fix-rounds", "whole", 0),
+  maxBudgetUsd: number("max-budget-usd", "amount"),
+  maxMinutes: number("max-minutes"),
+  maxChangedLines: number("max-changed-lines"),
+  jobMinutes: number("job-minutes"),
+};
 
 const repoDir = values["repo-dir"] ?? process.cwd();
 if (command === "doctor")
@@ -80,67 +132,84 @@ if (
   process.exit(1);
 }
 log(`Claude account: ${claudeAccount()}`);
-const limits = {
-  maxFixRounds: Number(values["max-fix-rounds"]),
-  maxBudgetUsd: Number(values["max-budget-usd"] ?? "5"),
-  maxMinutes: Number(values["max-minutes"]),
-  model: values.model,
-};
-const review = (pr: number) =>
+
+const review = (pr: number, post: boolean) =>
   reviewPr({
     repoDir,
     pr,
-    post: true,
-    maxBudgetUsd: Number(values["max-budget-usd"] ?? "2"),
+    post,
+    maxBudgetUsd: options.maxBudgetUsd ?? 2,
     model: values.model,
   });
 
-if (command === "triage") {
-  triageIssue({
-    repoDir,
-    issue: Number(values.issue),
-    formOnly: !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN && process.env.LIGHTSOUT_REQUIRE_TOKEN === "1",
-    maxBudgetUsd: Number(values["max-budget-usd"] ?? "1"),
-    model: values.model,
-  });
-} else if (command === "review") {
-  reviewPr({
-    repoDir,
-    pr: Number(values.pr),
-    post: values.post,
-    maxBudgetUsd: Number(values["max-budget-usd"] ?? "2"),
-    model: values.model,
-  });
-} else if (command === "fix") {
-  fixPr({ repoDir, pr: Number(values.pr), ...limits });
-} else if (command === "gate") {
-  gatePr({ repoDir, pr: Number(values.pr) });
-} else {
-  const opened = runLocal({
-    repoDir,
-    issue: values.issue ? Number(values.issue) : undefined,
-    label: values.label,
-    dryRun: values["dry-run"],
-    ...limits,
-    maxChangedLines: values["max-changed-lines"] ? Number(values["max-changed-lines"]) : undefined,
-  });
-  if (!values["build-only"] && !values["dry-run"]) {
-    const { reviewFixRounds } = readFactory(repoDir);
-    for (const { issue, pr } of opened) {
-      try {
-        let result = review(pr);
-        for (let round = 0; round < reviewFixRounds && result.verdict === "flag"; round++) {
-          if (!fixPr({ repoDir, pr, ...limits })) break;
-          result = review(pr);
-        }
-      } catch (error) {
-        reportFailure(issue, `review of PR #${pr}`, error, repoDir);
+/** After a build: review, let the builder answer the findings, review again, then the gate. */
+function reviewFixGate({ issue, pr, draft }: Opened, limits: AgentLimits, fixRounds: number): void {
+  if (draft) {
+    // ready failed even after the builder's fix rounds. A review can't change that outcome.
+    log(`PR #${pr}: a draft because ready failed, so it goes to a person without a review`);
+  } else {
+    try {
+      let result = review(pr, true);
+      for (let round = 0; round < fixRounds && result.verdict === "flag"; round++) {
+        if (!fixPr({ repoDir, pr, ...limits })) break;
+        result = review(pr, true);
       }
-      try {
-        gatePr({ repoDir, pr });
-      } catch (error) {
-        reportFailure(issue, `gate on PR #${pr}`, error, repoDir);
-      }
+    } catch (error) {
+      reportFailure(issue, `review of PR #${pr}`, error, repoDir);
     }
   }
+  try {
+    gatePr({ repoDir, pr });
+  } catch (error) {
+    reportFailure(issue, `gate on PR #${pr}`, error, repoDir);
+  }
+}
+
+try {
+  if (command === "triage") {
+    triageIssue({
+      repoDir,
+      issue: options.issue!,
+      formOnly: !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN && process.env.LIGHTSOUT_REQUIRE_TOKEN === "1",
+      maxBudgetUsd: options.maxBudgetUsd ?? 1,
+      model: values.model,
+    });
+  } else if (command === "review") {
+    review(options.pr!, values.post);
+  } else if (command === "gate") {
+    gatePr({ repoDir, pr: options.pr! });
+  } else {
+    // Flags win over factory.yaml, which wins over the built-in defaults.
+    const config = readFactory(repoDir);
+    const limits: AgentLimits = {
+      maxFixRounds: options.maxFixRounds ?? config.maxFixRounds ?? 2,
+      maxBudgetUsd: options.maxBudgetUsd ?? config.maxBudgetUsd ?? 5,
+      maxMinutes: options.maxMinutes ?? config.maxMinutes ?? 30,
+      model: values.model,
+    };
+    if (command === "fix") {
+      fixPr({ repoDir, pr: options.pr!, ...limits });
+    } else {
+      // Each issue goes all the way through the gate before the next one starts, so a later
+      // build starts from a base that already holds whatever the gate merged.
+      runLocal({
+        repoDir,
+        issue: options.issue,
+        label: values.label ?? config.label,
+        dryRun: values["dry-run"],
+        ...limits,
+        maxChangedLines: options.maxChangedLines,
+        jobMinutes: options.jobMinutes,
+        afterBuild:
+          values["build-only"] || values["dry-run"]
+            ? undefined
+            : (opened) => reviewFixGate(opened, limits, config.reviewFixRounds),
+      });
+    }
+  }
+} catch (error) {
+  // A step that fails outside one issue's build (factory.yaml can't be read, GitHub is unreachable).
+  if (command === "run" && options.issue) reportFailure(options.issue, "run", error, repoDir);
+  else log(`${command} failed: ${errorText(error)}`);
+  process.exit(1);
 }

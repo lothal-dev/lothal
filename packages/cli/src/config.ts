@@ -1,91 +1,250 @@
-// factory.yaml, read without a YAML library: only the keys the factory needs.
+// factory.yaml, read with a YAML parser and then checked. A file the factory can't read is an
+// error, never a silent default: the gate must not decide on settings it guessed.
+import { parse } from "yaml";
 
 export interface FactoryConfig {
   install: string;
   ready: string;
+  /** The label that approves a build. */
+  label: string;
   maxChangedLines: number;
+  /** Times a failed ready check sends the builder back. */
+  maxFixRounds?: number;
+  maxBudgetUsd?: number;
+  maxMinutes?: number;
   /** Rounds where the builder answers the reviewer's findings before the gate decides. */
   reviewFixRounds: number;
   gateMode: "observe" | "auto";
   neverAuto: string[];
+  /** CI checks that must report success before the gate passes a PR. */
+  requiredChecks: string[];
+  /** Reviewers that must finish before a merge. The gate can only check "lightsout" so far. */
+  requireReviews: string[];
+  /** Workflows to start on the default branch after the gate merges from GitHub Actions. */
+  afterMerge: string[];
   /** Deploy preview for a PR: URL with {pr}, pages always captured, and a regex that maps a changed file to a page. */
-  preview?: { url: string; pages: string[]; pageFrom?: string };
-}
-
-export const DEFAULT_NEVER_AUTO = [
-  ".github/**",
-  ".claude/**",
-  "factory.yaml",
-  "package.json",
-  "pnpm-lock.yaml",
-];
-
-/** The lines of a top-level block, such as "gate:". */
-function block(text: string, name: string): string {
-  return new RegExp(`^${name}:\\s*$([\\s\\S]*?)(?=^\\S|(?![\\s\\S]))`, "m").exec(text)?.[1] ?? "";
-}
-
-function scalar(blockText: string, key: string): string | undefined {
-  const value = new RegExp(`^\\s+${key}:\\s*(.+?)\\s*$`, "m").exec(blockText)?.[1];
-  return value?.replace(/\s+#.*$/, "").replace(/^["']|["']$/g, "");
-}
-
-function list(blockText: string, key: string): string[] | undefined {
-  const match = new RegExp(
-    `^(\\s+)${key}:\\s*$([\\s\\S]*?)(?=^\\1\\S|^\\S|(?![\\s\\S]))`,
-    "m",
-  ).exec(blockText);
-  if (!match) return undefined;
-  return match[2]
-    .split("\n")
-    .map((line) => /^\s+-\s+(.+?)\s*$/.exec(line)?.[1])
-    .filter((item): item is string => Boolean(item))
-    .map((item) => item.replace(/^["']|["']$/g, ""));
-}
-
-export function parseFactoryYaml(text: string): FactoryConfig {
-  const project = block(text, "project");
-  const intake = block(text, "intake");
-  const build = block(text, "build");
-  const gate = block(text, "gate");
-  return {
-    install: scalar(project, "install") ?? "pnpm install",
-    ready: scalar(project, "ready") ?? "pnpm ready",
-    maxChangedLines: Number(scalar(intake, "max_changed_lines") ?? 200),
-    reviewFixRounds: Number(scalar(build, "review_fix_rounds") ?? 1),
-    gateMode: scalar(gate, "mode") === "auto" ? "auto" : "observe",
-    neverAuto: list(gate, "never_auto") ?? DEFAULT_NEVER_AUTO,
-    preview: previewConfig(block(text, "preview")),
+  preview?: {
+    url: string;
+    pages: string[];
+    pageFrom?: string;
+    /** Part of the name of the commit status the deploy preview reports, such as "netlify". */
+    statusContext?: string;
   };
 }
 
-/** Glob match with ** (any depth) and * (within one folder). */
+/** Files that decide whether the checks mean anything: a change to them always waits for a person. */
+export const DEFAULT_NEVER_AUTO = [
+  ".github/**",
+  "**/.claude/**",
+  "factory.yaml",
+  "**/package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "**/vite.config.*",
+  "**/tsconfig*.json",
+  "**/AGENTS.md",
+  "**/CLAUDE.md",
+];
+
+export class FactoryConfigError extends Error {
+  problems: string[];
+  constructor(problems: string[]) {
+    super(`factory.yaml can't be used: ${problems.join("; ")}`);
+    this.name = "FactoryConfigError";
+    this.problems = problems;
+  }
+}
+
+type Section = Record<string, unknown>;
+
+function isMap(value: unknown): value is Section {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseFactoryYaml(text: string): FactoryConfig {
+  let doc: unknown;
+  try {
+    doc = parse(text) ?? {};
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    const hint = /escape sequence/.test(message)
+      ? ". Write a regular expression in single quotes"
+      : "";
+    throw new FactoryConfigError([`it isn't valid YAML (${message})${hint}`]);
+  }
+  if (!isMap(doc))
+    throw new FactoryConfigError(["the top level must be sections such as project: and gate:"]);
+
+  const problems: string[] = [];
+  const section = (name: string): Section => {
+    const value = doc[name];
+    if (value === undefined) return {};
+    if (isMap(value)) return value;
+    problems.push(`${name}: must be a section with keys under it`);
+    return {};
+  };
+  /** A key that is written must have a value of the right kind; a key that is absent takes the default. */
+  function read<T>(
+    name: string,
+    values: Section,
+    key: string,
+    fallback: T,
+    kind: string,
+    accept: (value: unknown) => boolean,
+  ): T {
+    if (!(key in values)) return fallback;
+    const value = values[key];
+    if (accept(value)) return value as T;
+    problems.push(`${name}.${key}: must be ${kind}, got ${JSON.stringify(value)}`);
+    return fallback;
+  }
+  const isText = (v: unknown) => typeof v === "string" && v.trim().length > 0;
+  const isList = (v: unknown) => Array.isArray(v) && v.every(isText);
+  const whole = (min: number) => (v: unknown) =>
+    typeof v === "number" && Number.isInteger(v) && v >= min;
+  const positive = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
+
+  const project = section("project");
+  const intake = section("intake");
+  const build = section("build");
+  const gate = section("gate");
+  const preview = section("preview");
+
+  const mode = read("gate", gate, "mode", "observe", '"observe" or "auto"', (v) =>
+    ["observe", "auto"].includes(v as string),
+  );
+  const pageFrom = read<string | undefined>(
+    "preview",
+    preview,
+    "page_from",
+    undefined,
+    "a regular expression",
+    (v) => {
+      if (!isText(v)) return false;
+      try {
+        new RegExp(v as string);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  );
+  const config: FactoryConfig = {
+    install: read("project", project, "install", "pnpm install", "a command", isText),
+    ready: read("project", project, "ready", "pnpm ready", "a command", isText),
+    label: read("intake", intake, "label", "factory", "a label name", isText),
+    maxChangedLines: read(
+      "intake",
+      intake,
+      "max_changed_lines",
+      200,
+      "a whole number of 1 or more",
+      whole(1),
+    ),
+    maxFixRounds: read<number | undefined>(
+      "build",
+      build,
+      "max_fix_rounds",
+      undefined,
+      "a whole number of 0 or more",
+      whole(0),
+    ),
+    maxBudgetUsd: read<number | undefined>(
+      "build",
+      build,
+      "max_cost_usd",
+      undefined,
+      "a number above 0",
+      positive,
+    ),
+    maxMinutes: read<number | undefined>(
+      "build",
+      build,
+      "max_minutes",
+      undefined,
+      "a whole number of 1 or more",
+      whole(1),
+    ),
+    reviewFixRounds: read(
+      "build",
+      build,
+      "review_fix_rounds",
+      1,
+      "a whole number of 0 or more",
+      whole(0),
+    ),
+    gateMode: mode as FactoryConfig["gateMode"],
+    neverAuto: read("gate", gate, "never_auto", DEFAULT_NEVER_AUTO, "a list of paths", isList),
+    requiredChecks: read("gate", gate, "required_checks", [], "a list of check names", isList),
+    requireReviews: read(
+      "gate",
+      gate,
+      "require_reviews",
+      ["lightsout"],
+      "a list of reviewers",
+      isList,
+    ),
+    afterMerge: read("gate", gate, "after_merge", [], "a list of workflow files", isList),
+  };
+  if ("url" in preview) {
+    config.preview = {
+      url: read("preview", preview, "url", "", "a URL", isText),
+      pages: read("preview", preview, "pages", ["/"], "a list of pages", isList),
+      pageFrom,
+      statusContext: read<string | undefined>(
+        "preview",
+        preview,
+        "status_context",
+        undefined,
+        "part of a status name",
+        isText,
+      ),
+    };
+  }
+  if (problems.length > 0) throw new FactoryConfigError(problems);
+  return config;
+}
+
+/**
+ * Glob match. ** is any depth (and **\/ also matches no folder at all), * stays within one folder,
+ * and a path written without a glob covers everything inside it, so "supabase/migrations" and
+ * ".github/" protect the whole folder.
+ */
 export function matchGlob(path: string, glob: string): boolean {
-  const pattern = glob
-    .split("**")
-    .map((part) =>
-      part
-        .split("*")
-        .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-        .join("[^/]*"),
-    )
-    .join(".*");
-  return new RegExp(`^${pattern}$`).test(path);
+  let g = glob.trim().replace(/^\.?\//, "");
+  if (g.endsWith("/")) g += "**";
+  let pattern = "";
+  for (let i = 0; i < g.length;) {
+    if (g.startsWith("**/", i) && (i === 0 || g[i - 1] === "/")) {
+      pattern += "(?:.*/)?";
+      i += 3;
+    } else if (g.startsWith("**", i)) {
+      pattern += ".*";
+      i += 2;
+    } else if (g[i] === "*") {
+      pattern += "[^/]*";
+      i += 1;
+    } else {
+      pattern += g[i]!.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+      i += 1;
+    }
+  }
+  return new RegExp(`^${pattern}(?:/.*)?$`).test(path);
+}
+
+/** The paths that never merge by themselves. */
+export function protectedFiles(paths: string[], patterns: string[]): string[] {
+  return paths.filter((path) => patterns.some((pattern) => matchGlob(path, pattern)));
+}
+
+/** True when a commit status is the deploy preview's. Netlify reports "deploy/netlify". */
+export function isPreviewStatus(context: string, statusContext?: string): boolean {
+  return statusContext ? context.includes(statusContext) : /deploy-preview|netlify/.test(context);
 }
 
 /** Test files don't count towards the size limit: more tests should never make a PR "too big". */
 export function isTestFile(path: string): boolean {
   return /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[cm]?[jt]sx?$/.test(path);
-}
-
-function previewConfig(blockText: string): FactoryConfig["preview"] {
-  const url = scalar(blockText, "url");
-  if (!url) return undefined;
-  return {
-    url,
-    pages: list(blockText, "pages") ?? ["/"],
-    pageFrom: scalar(blockText, "page_from"),
-  };
 }
 
 /** The pages to look at on the preview: the fixed ones plus one per changed file that maps to a page. */

@@ -19,7 +19,10 @@ try {
 }
 
 const cmd = process.env.LIGHTSOUT_READY_CMD || "pnpm ready";
-const maxRounds = Number(process.env.LIGHTSOUT_MAX_FIX_ROUNDS ?? 2);
+// Anything that isn't a whole number falls back to 2: a bad value must not mean "send back for ever".
+const maxRounds = /^\d+$/.test(process.env.LIGHTSOUT_MAX_FIX_ROUNDS ?? "")
+  ? Number(process.env.LIGHTSOUT_MAX_FIX_ROUNDS)
+  : 2;
 const stateDir =
   process.env.LIGHTSOUT_STATE_DIR || join(tmpdir(), `lightsout-${input.session_id ?? "manual"}`);
 mkdirSync(stateDir, { recursive: true });

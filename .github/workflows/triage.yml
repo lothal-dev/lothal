@@ -8,6 +8,11 @@ on:
       issue:
         required: true
         type: number
+      lightsout-ref:
+        description: The lightsout commit to run. Only needed if GitHub doesn't tell the workflow which commit the project pinned
+        required: false
+        type: string
+        default: ""
     secrets:
       claude-token:
         required: false
@@ -21,15 +26,35 @@ jobs:
       LIGHTSOUT_CLAUDE_TOKEN: ${{ secrets.claude-token }}
       LIGHTSOUT_REQUIRE_TOKEN: "1"
     steps:
+      - name: Find the lightsout version the project pinned
+        # Never fall back to lightsout's main: run the commit the project chose.
+        id: kit
+        env:
+          PINNED: ${{ inputs.lightsout-ref || github.job_workflow_sha }}
+        run: |
+          if [ -z "$PINNED" ]; then
+            echo "::error::Can't tell which lightsout commit this project pinned. Pass it to the workflow as lightsout-ref."
+            exit 1
+          fi
+          echo "ref=$PINNED" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/checkout@v7
         with:
           repository: mbaljeetsingh/lightsout
-          ref: ${{ github.job_workflow_sha || 'main' }}
+          ref: ${{ steps.kit.outputs.ref }}
           path: .lightsout-kit
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: .lightsout-kit/package.json
       - uses: actions/setup-node@v7
         with:
           node-version-file: .lightsout-kit/.nvmrc
+      - name: Install lightsout's own dependencies
+        working-directory: .lightsout-kit
+        run: pnpm install --prod --frozen-lockfile --ignore-scripts
       - name: Install Claude Code
         if: env.LIGHTSOUT_CLAUDE_TOKEN != ''
         working-directory: ${{ runner.temp }}

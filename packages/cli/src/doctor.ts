@@ -2,6 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { DEFAULT_NEVER_AUTO, matchGlob, parseFactoryYaml, type FactoryConfig } from "./config.ts";
 import { claudeEnv, readFactory, repoName, run } from "./shared.ts";
 
 interface Check {
@@ -63,29 +64,88 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
   }
   checks.push(
     attempt("Can see who approves builds", () => {
-      const owner = (repo || repoName(cwd)).split("/")[0];
-      const permission = run(
-        "gh",
-        [
-          "api",
-          `repos/${repo || repoName(cwd)}/collaborators/${owner}/permission`,
-          "-q",
-          ".permission",
-        ],
-        cwd,
-      );
-      if (!permission) throw new Error("no permission returned");
-      return `${owner} is ${permission}`;
+      repo ||= repoName(cwd);
+      // Ask about a real user: whoever started this run, the signed-in user, then the repo's
+      // owner (who is only a user when the repo is a personal one, not an organisation's).
+      const people = new Set<string>();
+      for (const login of [process.env.GITHUB_TRIGGERING_ACTOR, process.env.GITHUB_ACTOR])
+        if (login) people.add(login);
+      if (process.env.GITHUB_ACTIONS !== "true") {
+        try {
+          people.add(run("gh", ["api", "user", "--jq", ".login"], cwd));
+        } catch {
+          // Not signed in: the check above already says so.
+        }
+      }
+      people.add(repo.split("/")[0]!);
+      for (const login of people) {
+        try {
+          const permission = run(
+            "gh",
+            ["api", `repos/${repo}/collaborators/${login}/permission`, "-q", ".permission"],
+            cwd,
+          );
+          if (permission) return `${login} is ${permission}`;
+        } catch {
+          // Not a user, or not readable: try the next one.
+        }
+      }
+      throw new Error(`couldn't read the permission of ${[...people].join(" or ")} on ${repo}`);
     }),
   );
-  const config = readFactory(cwd);
+  let read: FactoryConfig | undefined;
   checks.push(
     attempt("factory.yaml", () => {
       if (!existsSync(join(cwd, "factory.yaml")))
         throw new Error("missing: copy templates/factory.yaml");
-      return `gate ${config.gateMode}, ${config.maxChangedLines} lines, ${config.neverAuto.length} protected paths, ${config.reviewFixRounds} fix round(s)`;
+      read = readFactory(cwd);
+      return `gate ${read.gateMode}, ${read.maxChangedLines} lines, ${read.neverAuto.length} protected paths, ${read.reviewFixRounds} fix round(s)`;
     }),
   );
+  // The checks below still run on the defaults when factory.yaml is missing or can't be read.
+  const config = read ?? parseFactoryYaml("");
+  checks.push(
+    attempt("Gate knows which CI check must pass", () => {
+      if (config.requiredChecks.length === 0)
+        throw new Error(
+          "gate.required_checks is empty, so the gate can never pass a PR: name the CI job, for example [ready]",
+        );
+      return config.requiredChecks.join(", ");
+    }),
+  );
+  checks.push(
+    attempt(
+      "Protected paths",
+      () => {
+        const tracked = run("git", ["ls-files"], cwd).split("\n");
+        const unused = config.neverAuto.filter(
+          (glob) => !DEFAULT_NEVER_AUTO.includes(glob) && !tracked.some((f) => matchGlob(f, glob)),
+        );
+        const exposed = DEFAULT_NEVER_AUTO.filter(
+          (glob) =>
+            !tracked
+              .filter((f) => matchGlob(f, glob))
+              .every((f) => config.neverAuto.some((own) => matchGlob(f, own))),
+        );
+        const notes = [
+          unused.length > 0 ? `match no file: ${unused.join(", ")}` : "",
+          exposed.length > 0 ? `not covered by gate.never_auto: ${exposed.join(", ")}` : "",
+        ].filter(Boolean);
+        if (notes.length > 0) throw new Error(notes.join("; "));
+        return `${config.neverAuto.length} patterns`;
+      },
+      true,
+    ),
+  );
+  const unchecked = config.requireReviews.filter((reviewer) => reviewer !== "lightsout");
+  if (unchecked.length > 0) {
+    checks.push({
+      name: "Reviewers",
+      ok: false,
+      warn: true,
+      detail: `the gate can't check ${unchecked.join(", ")} yet, so every PR will wait for a person. List only "lightsout" under gate.require_reviews to let the gate decide`,
+    });
+  }
   checks.push(
     attempt(
       "Issue form",
@@ -105,8 +165,8 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
         ["label", "list", "--limit", "200", "--json", "name", "--jq", ".[].name"],
         cwd,
       ).split("\n");
-      if (!labels.includes("factory"))
-        throw new Error('no "factory" label: gh label create factory');
+      if (!labels.includes(config.label))
+        throw new Error(`no "${config.label}" label: gh label create ${config.label}`);
       return "exists";
     }),
   );
@@ -137,6 +197,16 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
         if (!/workflow_dispatch/.test(text))
           throw new Error(`${ciWorkflow} has no workflow_dispatch trigger`);
         return ciWorkflow;
+      }),
+    );
+  }
+  for (const workflow of config.afterMerge) {
+    checks.push(
+      attempt(`${workflow} can be started after a merge`, () => {
+        const text = readFileSync(join(cwd, ".github", "workflows", workflow), "utf8");
+        if (!/workflow_dispatch/.test(text))
+          throw new Error(`${workflow} has no workflow_dispatch trigger`);
+        return "has workflow_dispatch";
       }),
     );
   }

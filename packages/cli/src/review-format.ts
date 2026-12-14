@@ -1,4 +1,4 @@
-// Pure helpers for the reviewer: verdict and the PR comment.
+// Pure helpers for the reviewer: reading its reply, the verdict and the PR comment.
 
 export interface Review {
   done_when: { line: string; status: "met" | "not_met" | "unclear"; evidence: string }[];
@@ -22,15 +22,107 @@ export function verdict(review: Review): "clean" | "flag" {
   return allMet && realFindings.length === 0 && !review.touches_gate_files ? "clean" : "flag";
 }
 
-/** Pulls the JSON object out of the reviewer's reply, with or without a code fence. */
+/**
+ * Pulls a JSON object out of a model's reply. The reply may be bare JSON, JSON with words around
+ * it, or JSON in a code fence, and the JSON itself may quote a code fence, so the whole reply is
+ * tried before any fence inside it.
+ */
+export function extractJson(text: string): Record<string, unknown> {
+  const candidates = [text.trim(), text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)];
+  for (const fence of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) candidates.push(fence[1]!);
+  for (const candidate of candidates) {
+    try {
+      const value: unknown = JSON.parse(candidate);
+      if (typeof value === "object" && value !== null && !Array.isArray(value))
+        return value as Record<string, unknown>;
+    } catch {
+      // Try the next reading.
+    }
+  }
+  throw new Error("The reply holds no JSON object.");
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+/**
+ * Reads the reviewer's reply and checks its shape. A value outside the allowed set becomes the
+ * one that gets a person's attention ("unclear", "major", "medium"), never the one that passes.
+ */
 export function parseReview(text: string): Review {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1];
-  const raw = fenced ?? text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-  const review = JSON.parse(raw) as Review;
-  if (!Array.isArray(review.done_when) || !Array.isArray(review.findings)) {
+  const raw = extractJson(text);
+  if (!Array.isArray(raw.done_when) || !Array.isArray(raw.findings)) {
     throw new Error("The reviewer's reply is missing done_when or findings.");
   }
-  return review;
+  const entry = (value: unknown, key: string): Record<string, unknown> => {
+    const item = value as Record<string, unknown> | null;
+    if (typeof item !== "object" || item === null || typeof item[key] !== "string")
+      throw new Error(`The reviewer's reply has an entry without "${key}".`);
+    return item;
+  };
+  return {
+    done_when: raw.done_when.map((value) => {
+      const d = entry(value, "line");
+      return {
+        line: d.line as string,
+        status: oneOf(d.status, ["met", "not_met", "unclear"] as const, "unclear"),
+        evidence: typeof d.evidence === "string" ? d.evidence : "",
+      };
+    }),
+    findings: raw.findings.map((value) => {
+      const f = entry(value, "problem");
+      return {
+        severity: oneOf(f.severity, ["major", "minor", "nit"] as const, "major"),
+        file: typeof f.file === "string" ? f.file : "",
+        line: Number(f.line) || 0,
+        problem: f.problem as string,
+        confidence: oneOf(f.confidence, ["high", "medium", "low"] as const, "medium"),
+      };
+    }),
+    touches_gate_files: raw.touches_gate_files === true,
+    summary: typeof raw.summary === "string" ? raw.summary : "",
+  };
+}
+
+/** The review recorded when the reviewer's reply can't be used: it always needs a person. */
+export function unreadableReview(reason: string): Review {
+  return {
+    done_when: [],
+    findings: [],
+    touches_gate_files: false,
+    summary: `The reviewer's reply couldn't be used (${reason}), so nothing was checked. A person needs to review this PR.`,
+  };
+}
+
+function plain(line: string): string {
+  return line.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/**
+ * Makes sure the review answers every Done-when line of the issue. A line the reviewer left out
+ * is added as "can't tell", so a review that skipped a line is never clean.
+ */
+export function coverDoneWhen(review: Review, expected: string[]): Review {
+  const reported = review.done_when.map((d) => plain(d.line));
+  const missing = expected.filter((line) => {
+    const want = plain(line);
+    return !reported.some(
+      (got) => got === want || (got.length >= 20 && (want.includes(got) || got.includes(want))),
+    );
+  });
+  if (missing.length === 0) return review;
+  return {
+    ...review,
+    done_when: [
+      ...review.done_when,
+      ...missing.map((line) => ({
+        line,
+        status: "unclear" as const,
+        evidence: "The reviewer didn't report on this line.",
+      })),
+    ],
+  };
 }
 
 const STATUS = { met: "✅ met", not_met: "❌ not met", unclear: "❔ can't tell" } as const;

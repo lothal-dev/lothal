@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vite-plus/test";
+import { agentEnv } from "./shared.ts";
+
+describe("agentEnv", () => {
+  const runner = {
+    PATH: "/usr/bin",
+    HOME: "/home/runner",
+    GITHUB_ACTIONS: "true",
+    GITHUB_REPOSITORY: "acme/app",
+    GH_TOKEN: "ghs_x",
+    GITHUB_TOKEN: "ghs_x",
+    LIGHTSOUT_CLAUDE_TOKEN: "sk-x",
+    ACTIONS_RUNTIME_TOKEN: "x",
+    ACTIONS_CACHE_URL: "https://x",
+    NPM_TOKEN: "x",
+    AWS_SECRET_ACCESS_KEY: "x",
+    AWS_ACCESS_KEY_ID: "x",
+    STRIPE_API_KEY: "x",
+    DB_PASSWORD: "x",
+    SSH_AUTH_SOCK: "/tmp/agent.sock",
+    ANTHROPIC_API_KEY: "sk-ant",
+  };
+
+  it("keeps the runner's GitHub token and other secrets away from the agent", () => {
+    const env = agentEnv({ LIGHTSOUT_READY_CMD: "pnpm ready" }, runner);
+    for (const name of [
+      "GH_TOKEN",
+      "GITHUB_TOKEN",
+      "LIGHTSOUT_CLAUDE_TOKEN",
+      "ACTIONS_RUNTIME_TOKEN",
+      "ACTIONS_CACHE_URL",
+      "NPM_TOKEN",
+      "AWS_SECRET_ACCESS_KEY",
+      "AWS_ACCESS_KEY_ID",
+      "STRIPE_API_KEY",
+      "DB_PASSWORD",
+      "SSH_AUTH_SOCK",
+    ]) {
+      expect(env[name], name).toBeUndefined();
+    }
+  });
+
+  it("passes on what a build needs, and the Claude login", () => {
+    const env = agentEnv({ LIGHTSOUT_READY_CMD: "pnpm ready" }, runner);
+    expect(env.PATH).toBe("/usr/bin");
+    expect(env.HOME).toBe("/home/runner");
+    expect(env.GITHUB_REPOSITORY).toBe("acme/app");
+    expect(env.ANTHROPIC_API_KEY).toBe("sk-ant");
+    expect(env.LIGHTSOUT_READY_CMD).toBe("pnpm ready");
+    expect(env.GIT_TERMINAL_PROMPT).toBe("0");
+  });
+});

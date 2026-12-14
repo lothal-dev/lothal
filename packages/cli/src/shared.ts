@@ -1,6 +1,13 @@
-// Shared I/O helpers: shelling out, factory.yaml, the builder agent, labels, run records.
+// Shared I/O helpers: shelling out, factory.yaml, Claude sessions, worktrees, labels, run records.
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,6 +63,7 @@ export function log(message: string): void {
   process.stdout.write(`lightsout: ${message}\n`);
 }
 
+/** Reads and checks factory.yaml. Throws FactoryConfigError when the file can't be used. */
 export function readFactory(dir: string): FactoryConfig {
   const path = join(dir, "factory.yaml");
   return parseFactoryYaml(existsSync(path) ? readFileSync(path, "utf8") : "");
@@ -63,6 +71,14 @@ export function readFactory(dir: string): FactoryConfig {
 
 export function repoName(cwd: string): string {
   return run("gh", ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], cwd);
+}
+
+export function defaultBranch(cwd: string): string {
+  return run(
+    "gh",
+    ["repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"],
+    cwd,
+  );
 }
 
 export function repoRunsDir(repo: string): string {
@@ -89,7 +105,14 @@ export function records(): Array<Record<string, any>> {
   return readFileSync(path, "utf8")
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line));
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line) as Record<string, any>];
+      } catch {
+        // A line cut short by a killed run: skip it rather than lose the rest of the log.
+        return [];
+      }
+    });
 }
 
 /** Creates the label if it doesn't exist yet. */
@@ -112,21 +135,111 @@ export interface AgentLimits {
   model?: string;
 }
 
-export interface AgentResult {
-  total_cost_usd?: number;
-  num_turns?: number;
-  is_error?: boolean;
+export interface ClaudeReply {
+  /** The session's final message. */
+  result: string;
+  costUsd?: number;
+  turns?: number;
+  isError: boolean;
   exitCode: number | null;
 }
 
-/** Runs the builder: Claude Code with the stop hook, no git writes, no network tools. */
+const SECRET_NAME =
+  /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE_KEY|ACCESS_KEY|API_?KEY|^ACTIONS_|^SSH_AUTH_SOCK$/i;
+const CLAUDE_LOGIN = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+
+/**
+ * The environment a Claude session runs in. An agent can run any code (a test, `node -e`), so
+ * tool permissions can't keep a secret from it: the runner's GitHub token and every other
+ * variable that looks like a secret are left out, and only the Claude login is passed on.
+ * The script, not the agent, talks to GitHub.
+ */
+export function agentEnv(
+  extra: Record<string, string> = {},
+  from: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(from)) {
+    if (!SECRET_NAME.test(name) || CLAUDE_LOGIN.includes(name)) env[name] = value;
+  }
+  return { ...env, ...claudeEnv(), GIT_TERMINAL_PROMPT: "0", ...extra };
+}
+
+/**
+ * Runs one headless Claude Code session. The prompt goes in on standard input, because a command
+ * line argument is limited to about 128 KB on Linux and a diff can be larger. Throws when the
+ * session couldn't start, ran out of time or printed no result, saying which.
+ */
+export function runClaude(opts: {
+  prompt: string;
+  args: string[];
+  cwd: string;
+  minutes: number;
+  /** Where to keep the session's raw output. */
+  saveTo: string;
+  env?: Record<string, string>;
+}): ClaudeReply {
+  const agent = spawnSync(
+    "claude",
+    [
+      "-p",
+      "Do the task given on standard input.",
+      "--output-format",
+      "json",
+      "--no-session-persistence",
+      "--strict-mcp-config",
+      ...opts.args,
+    ],
+    {
+      cwd: opts.cwd,
+      input: opts.prompt,
+      encoding: "utf8",
+      maxBuffer: 50 * 1024 * 1024,
+      timeout: opts.minutes * 60 * 1000,
+      env: agentEnv(opts.env),
+    },
+  );
+  writeFileSync(opts.saveTo, agent.stdout ?? "");
+  if (agent.error) {
+    const code = (agent.error as NodeJS.ErrnoException).code;
+    if (code === "ETIMEDOUT")
+      throw new Error(`Claude Code ran past ${opts.minutes} minutes and was stopped.`);
+    if (code === "ENOENT") throw new Error("Claude Code isn't installed: no `claude` on the PATH.");
+    throw new Error(`Claude Code couldn't run: ${agent.error.message}`);
+  }
+  let reply: { result?: unknown; total_cost_usd?: number; num_turns?: number; is_error?: boolean };
+  try {
+    reply = JSON.parse(agent.stdout);
+  } catch {
+    const said = `${agent.stderr ?? ""}${agent.stdout ?? ""}`
+      .trim()
+      .split("\n")
+      .slice(-3)
+      .join(" ");
+    throw new Error(`Claude Code exited with status ${agent.status} and no result. ${said}`.trim());
+  }
+  return {
+    result: typeof reply.result === "string" ? reply.result : "",
+    costUsd: reply.total_cost_usd,
+    turns: reply.num_turns,
+    isError: reply.is_error === true || agent.status !== 0,
+    exitCode: agent.status,
+  };
+}
+
+/**
+ * Runs the builder: Claude Code with the stop hook, no git writes, no network tools.
+ * `ownSettings` is false when the checkout holds code nobody has reviewed yet (a PR's branch):
+ * then the project's own Claude settings, and any hooks in them, are not loaded.
+ */
 export function runBuilder(
   prompt: string,
   worktree: string,
   ready: string,
   runDir: string,
   limits: AgentLimits,
-): AgentResult {
+  ownSettings = true,
+): ClaudeReply {
   const settings = {
     hooks: { Stop: [{ hooks: [{ type: "command", command: `node "${HOOK}"`, timeout: 900 }] }] },
     permissions: {
@@ -151,45 +264,43 @@ export function runBuilder(
     },
   };
   const args = [
-    "-p",
-    prompt,
-    "--output-format",
-    "json",
     "--permission-mode",
     "acceptEdits",
     "--settings",
     JSON.stringify(settings),
     "--max-budget-usd",
     String(limits.maxBudgetUsd),
-    "--no-session-persistence",
-    "--strict-mcp-config",
   ];
+  if (!ownSettings) args.push("--setting-sources", "user");
   if (limits.model) args.push("--model", limits.model);
-  const agent = spawnSync("claude", args, {
-    cwd: worktree,
-    encoding: "utf8",
-    maxBuffer: 50 * 1024 * 1024,
-    timeout: limits.maxMinutes * 60 * 1000,
-    env: {
-      ...process.env,
-      ...claudeEnv(),
-      LIGHTSOUT_READY_CMD: ready,
-      LIGHTSOUT_MAX_FIX_ROUNDS: String(limits.maxFixRounds),
-      LIGHTSOUT_STATE_DIR: runDir,
-    },
-  });
-  writeFileSync(join(runDir, "agent.json"), agent.stdout ?? "");
   try {
-    return { ...JSON.parse(agent.stdout ?? "{}"), exitCode: agent.status };
-  } catch {
+    return runClaude({
+      prompt,
+      args,
+      cwd: worktree,
+      minutes: limits.maxMinutes,
+      saveTo: join(runDir, "agent.json"),
+      env: {
+        LIGHTSOUT_READY_CMD: ready,
+        LIGHTSOUT_MAX_FIX_ROUNDS: String(limits.maxFixRounds),
+        LIGHTSOUT_STATE_DIR: runDir,
+      },
+    });
+  } catch (error) {
     // Keep going: the ready check and the diff still tell us what happened.
-    return { exitCode: agent.status };
+    log(`the builder stopped early: ${errorText(error)}`);
+    return { result: "", isError: true, exitCode: null };
   }
+}
+
+/** Runs a project command (install, ready) in a shell, showing its output. True when it passed. */
+export function shellPasses(command: string, cwd: string): boolean {
+  return spawnSync(command, { shell: true, cwd, stdio: "inherit" }).status === 0;
 }
 
 /** Runs the project's own ready check; the agent's word isn't enough. */
 export function readyPasses(ready: string, cwd: string): boolean {
-  return spawnSync(ready, { shell: true, cwd, stdio: "inherit" }).status === 0;
+  return shellPasses(ready, cwd);
 }
 
 /** Stages everything and returns the changed paths and line count. */
@@ -207,15 +318,57 @@ export function stagedChanges(cwd: string): { files: string[]; lines: number } {
   return { files, lines };
 }
 
+/** Where the runner keeps its checkouts: beside the repo, never inside it. */
+export function worktreePath(repoDir: string, repo: string, name: string): string {
+  return join(dirname(repoDir), ".lightsout-worktrees", `${repo.split("/")[1]}-${name}`);
+}
+
+export function removeWorktree(repoDir: string, path: string): void {
+  try {
+    run("git", ["worktree", "remove", "--force", path], repoDir);
+  } catch {
+    // Not a worktree any more.
+  }
+  rmSync(path, { recursive: true, force: true });
+  try {
+    run("git", ["worktree", "prune"], repoDir);
+  } catch {
+    // Nothing to prune.
+  }
+}
+
+/** A detached checkout of one commit, replacing whatever an interrupted run left at that path. */
+export function detachedWorktree(repoDir: string, path: string, sha: string): void {
+  removeWorktree(repoDir, path);
+  run("git", ["worktree", "add", "--detach", path, sha], repoDir);
+}
+
+/**
+ * Fetches a pull request's head by its number, which works for forks too and can't be confused
+ * with a branch of the same name in this repo. Throws when the PR moved since it was read.
+ */
+export function fetchPrHead(repoDir: string, pr: number, expectedSha: string): void {
+  run("git", ["fetch", "origin", `pull/${pr}/head`], repoDir);
+  const fetched = run("git", ["rev-parse", "FETCH_HEAD"], repoDir);
+  if (fetched !== expectedSha) {
+    throw new Error(
+      `PR #${pr} changed while the factory was working on it (read ${expectedSha.slice(0, 7)}, fetched ${fetched.slice(0, 7)}).`,
+    );
+  }
+}
+
+export function dispatchWorkflow(workflow: string, ref: string, cwd: string): void {
+  run("gh", ["workflow", "run", workflow, "--ref", ref], cwd);
+  log(`started ${workflow} on ${ref}`);
+}
+
 /**
  * Pushes made with GitHub Actions' own token don't start other workflows, so CI wouldn't run on
  * the factory's PRs. When LIGHTSOUT_DISPATCH_CI names the CI workflow, start it on the branch.
  */
 export function dispatchCi(branch: string, cwd: string): void {
   const workflow = process.env.LIGHTSOUT_DISPATCH_CI;
-  if (!workflow) return;
-  run("gh", ["workflow", "run", workflow, "--ref", branch], cwd);
-  log(`started ${workflow} on ${branch}`);
+  if (workflow) dispatchWorkflow(workflow, branch, cwd);
 }
 
 /** Link to the GitHub Actions run, when running there. */
