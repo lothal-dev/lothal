@@ -18,6 +18,8 @@ export interface GateInput {
   changedLines: number;
   maxChangedLines: number;
   neverAuto: string[];
+  /** People with write access who asked for changes and haven't approved since. */
+  peopleWaiting?: string[];
 }
 
 export interface GateDecision {
@@ -59,6 +61,11 @@ export function gateDecision(input: GateInput): GateDecision {
       reasons.push(`CI check \`${check.name}\` is ${state(check.conclusion)}.`);
   }
 
+  if (input.peopleWaiting && input.peopleWaiting.length > 0) {
+    reasons.push(
+      `${input.peopleWaiting.join(", ")} asked for changes: the PR merges once they approve it.`,
+    );
+  }
   if (!input.review) reasons.push("No review of the latest commit yet.");
   else if (input.review.verdict !== "clean") {
     reasons.push(`The review flagged it (${input.review.findings} finding(s)).`);

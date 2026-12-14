@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import type { Models } from "./config.ts";
 import { doctor } from "./doctor.ts";
 import { init } from "./init.ts";
+import { respondPr } from "./respond.ts";
 import { syncLabels } from "./labels.ts";
 import { fixPr } from "./fix.ts";
 import { gatePr, reviewFromComments } from "./gate.ts";
@@ -32,6 +33,7 @@ const USAGE = `Usage:
   lightsout init               Set up this repo: factory.yaml, issue form, workflows, labels; then doctor
   --force                  init: replace files that already exist
   --allow-prs              init: let GitHub Actions open pull requests on this repo
+  lightsout respond --pr N     Make the changes people with write access asked for on a factory PR
   lightsout labels             Create the factory's labels, or update their colours and descriptions
   --skip-ready             doctor: don't run install and ready
 
@@ -114,8 +116,10 @@ function number(
 const command = positionals[0];
 if (
   values.help ||
-  !["run", "review", "fix", "gate", "triage", "doctor", "labels", "init"].includes(command ?? "") ||
-  (["review", "fix", "gate"].includes(command ?? "") && !values.pr) ||
+  !["run", "review", "fix", "gate", "triage", "doctor", "labels", "init", "respond"].includes(
+    command ?? "",
+  ) ||
+  (["review", "fix", "gate", "respond"].includes(command ?? "") && !values.pr) ||
   (command === "triage" && !values.issue)
 ) {
   process.stdout.write(USAGE);
@@ -235,7 +239,9 @@ try {
       maxMinutes: options.maxMinutes ?? config.maxMinutes ?? 30,
       model: values.model,
     };
-    if (command === "fix") {
+    if (command === "respond") {
+      respondPr({ repoDir, pr: options.pr!, ...limits });
+    } else if (command === "fix") {
       fixPr({ repoDir, pr: options.pr!, ...limits, model: values.model ?? config.models.build });
     } else {
       // Each issue goes all the way through the gate before the next one starts, so a later

@@ -65,6 +65,19 @@ This creates the factory's labels, or updates their colours and descriptions. On
 
 Moving cards on a GitHub Project board to start builds is planned (lightsout#1). For now, adding the label is how a build starts.
 
-## 5. Start a build
+## 5. Asking for changes on a pull request
+
+A person with write access can ask for changes in two ways:
+
+- a comment starting with `@lightsout` (for example `@lightsout make the error message shorter`);
+- a review with comments, inline or overall.
+
+The builder makes the changes on the same branch and replies with what it did, or why it didn't. Review and the gate then run again.
+
+**A PR someone asked to change waits for that person:** it merges once they approve it, so the gate never merges past them. Approving re-runs the gate.
+
+Comments from people without write access are ignored. After 3 rounds the factory stops and leaves the PR to a person.
+
+## 6. Start a build
 
 Write an issue with the form, then add the `factory` label. To retry a failed issue, remove `factory-failed` and add `factory` again.

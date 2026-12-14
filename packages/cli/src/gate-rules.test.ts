@@ -372,3 +372,24 @@ describe("models", () => {
     );
   });
 });
+
+describe("people waiting", () => {
+  it("holds a PR a person asked to change until they approve", () => {
+    const base = {
+      isDraft: false,
+      checks: [{ name: "ready", conclusion: "SUCCESS" }],
+      requiredChecks: ["ready"],
+      review: { verdict: "clean" as const, findings: 0 },
+      requireReviews: ["lightsout"],
+      files: ["a.ts"],
+      filesComplete: true,
+      changedLines: 10,
+      maxChangedLines: 200,
+      neverAuto: [],
+    };
+    expect(gateDecision({ ...base, peopleWaiting: [] }).pass).toBe(true);
+    const held = gateDecision({ ...base, peopleWaiting: ["maya"] });
+    expect(held.pass).toBe(false);
+    expect(held.reasons.join(" ")).toMatch(/maya asked for changes/);
+  });
+});

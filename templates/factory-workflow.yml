@@ -5,6 +5,11 @@ name: factory
 on:
   issues:
     types: [labeled]
+  # "@lightsout ..." on a factory PR, or a review of one: the factory makes the changes asked for.
+  issue_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
   workflow_dispatch:
     inputs:
       issue:
@@ -16,10 +21,10 @@ on:
         description: "run, or doctor to check the setup without using Claude"
         required: false
         type: choice
-        options: [run, doctor, gate]
+        options: [run, doctor, gate, respond]
         default: run
       pr:
-        description: "Pull request number, for mode gate"
+        description: "Pull request number, for modes gate and respond"
         required: false
         type: number
         default: 0
@@ -34,12 +39,24 @@ permissions:
 
 jobs:
   factory:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'factory'
+    # Comments and reviews count only from people who can push: anyone can comment on a public repo.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event.label.name == 'factory'
+      || (github.event_name == 'issue_comment' && github.event.issue.pull_request
+          && contains(github.event.comment.body, '@lightsout')
+          && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+      || (github.event_name == 'pull_request_review'
+          && startsWith(github.event.pull_request.head.ref, 'factory/')
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association))
     # One factory run at a time: runs share the Claude subscription and the preview builds.
     # On the job, not the workflow, so that adding any other label to an issue (which starts this
     # workflow and then skips the job) can't push a waiting run out of the queue.
+    # Answering a PR gets its own queue per PR, so a waiting build can't push it out (GitHub keeps
+    # only one waiting run per group).
     concurrency:
-      group: factory
+      group: ${{ github.event.issue.pull_request && format('factory-pr-{0}', github.event.issue.number) || github.event.pull_request && format('factory-pr-{0}', github.event.pull_request.number) || 'factory' }}
       cancel-in-progress: false
     uses: mbaljeetsingh/lightsout/.github/workflows/factory.yml@<commit sha>
     with:
@@ -47,8 +64,9 @@ jobs:
       # keeps only one waiting run, so the one that survives must pick up every labelled issue.
       # Dispatch inputs arrive as text; the reusable workflow wants a number.
       issue: ${{ fromJSON(inputs.issue || '0') }}
-      mode: ${{ inputs.mode || 'run' }}
-      pr: ${{ fromJSON(inputs.pr || '0') }}
+      # An approving review re-runs the gate; any other review or an @lightsout comment answers it.
+      mode: ${{ github.event_name == 'issue_comment' && 'respond' || github.event_name == 'pull_request_review' && (github.event.review.state == 'approved' && 'gate' || 'respond') || inputs.mode || 'run' }}
+      pr: ${{ github.event.issue.pull_request && github.event.issue.number || github.event.pull_request.number || fromJSON(inputs.pr || '0') }}
       # The same commit as in "uses:" above. GitHub doesn't tell a called workflow which commit of
       # itself is running, so the kit is checked out at this ref. Change both together.
       lightsout-ref: <commit sha>

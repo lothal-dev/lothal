@@ -9,6 +9,8 @@ import {
   type CommitStatus,
 } from "./gate-rules.ts";
 import { parseReviewMarker } from "./review-format.ts";
+import { peopleWaiting } from "./respond-rules.ts";
+import { prConversation } from "./respond.ts";
 import { linkedIssue } from "./issue.ts";
 import {
   comment,
@@ -185,6 +187,10 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
       .reduce((sum, f) => sum + f.additions + f.deletions, 0),
     maxChangedLines: config.maxChangedLines,
     neverAuto: config.neverAuto,
+    peopleWaiting: (() => {
+      const talk = prConversation(repo, opts.pr, repoDir);
+      return peopleWaiting(talk.comments, talk.reviews, talk.reviewComments);
+    })(),
   });
 
   ensureLabel("needs-person", "d93f0b", "The factory gate wants a person to look", repoDir);
