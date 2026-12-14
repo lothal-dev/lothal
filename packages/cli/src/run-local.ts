@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { comment, ensureLabel, readyPasses, record, runBuilder, stagedChanges } from "./shared.ts";
 import {
   branchName,
   buildPrompt,
@@ -27,7 +27,6 @@ export interface RunOptions {
   model?: string;
 }
 
-const HOOK = resolve(dirname(fileURLToPath(import.meta.url)), "../../../hooks/stop-ready.mjs");
 const HOME = join(homedir(), ".lightsout");
 const WRITE_PERMISSIONS = new Set(["admin", "maintain", "write"]);
 
@@ -123,7 +122,8 @@ function permissionOf(repo: string, login: string, cwd: string): string {
   }
 }
 
-export function runLocal(opts: RunOptions): void {
+export function runLocal(opts: RunOptions): { issue: number; pr: number }[] {
+  const opened: { issue: number; pr: number }[] = [];
   const repoDir = resolve(opts.repoDir);
   const repo = run(
     "gh",
@@ -160,7 +160,7 @@ export function runLocal(opts: RunOptions): void {
 
   if (numbers.length === 0) {
     log(`no open issues labelled "${opts.label}" in ${repo}`);
-    return;
+    return opened;
   }
 
   for (const n of numbers) {
@@ -223,78 +223,40 @@ export function runLocal(opts: RunOptions): void {
     const { install, ready, maxChangedLines } = projectCommands(worktree);
     spawnSync(install, { shell: true, cwd: worktree, stdio: "inherit" });
 
-    const settings = {
-      hooks: { Stop: [{ hooks: [{ type: "command", command: `node "${HOOK}"`, timeout: 900 }] }] },
-      permissions: {
-        allow: [
-          "Bash(pnpm:*)",
-          "Bash(npx vp:*)",
-          "Bash(node:*)",
-          "Bash(git status:*)",
-          "Bash(git diff:*)",
-          "Bash(git log:*)",
-          "Bash(ls:*)",
-        ],
-        deny: [
-          "Bash(git push:*)",
-          "Bash(git remote:*)",
-          "Bash(git commit:*)",
-          "Bash(gh:*)",
-          "Bash(curl:*)",
-          "Bash(wget:*)",
-          "Read(./.env*)",
-        ],
-      },
-    };
-    const args = [
-      "-p",
-      buildPrompt(issue),
-      "--output-format",
-      "json",
-      "--permission-mode",
-      "acceptEdits",
-      "--settings",
-      JSON.stringify(settings),
-      "--max-budget-usd",
-      String(opts.maxBudgetUsd),
-      "--no-session-persistence",
-      "--strict-mcp-config",
-    ];
-    if (opts.model) args.push("--model", opts.model);
-    const agent = spawnSync("claude", args, {
-      cwd: worktree,
-      encoding: "utf8",
-      maxBuffer: 50 * 1024 * 1024,
-      timeout: opts.maxMinutes * 60 * 1000,
-      env: {
-        ...process.env,
-        LIGHTSOUT_READY_CMD: ready,
-        LIGHTSOUT_MAX_FIX_ROUNDS: String(opts.maxFixRounds),
-        LIGHTSOUT_STATE_DIR: runDir,
-      },
-    });
-    writeFileSync(join(runDir, "agent.json"), agent.stdout ?? "");
-    let result: { total_cost_usd?: number; num_turns?: number; is_error?: boolean } = {};
-    try {
-      result = JSON.parse(agent.stdout ?? "{}");
-    } catch {
-      // Keep going: the ready check and the diff still tell us what happened.
+    const builder = runBuilder(buildPrompt(issue), worktree, ready, runDir, opts);
+    const result = builder;
+    const agent = { status: builder.exitCode };
+
+    // The builder may stop and ask instead of guessing.
+    const questionPath = join(worktree, ".lightsout", "question.md");
+    if (existsSync(questionPath)) {
+      const question = readFileSync(questionPath, "utf8").trim();
+      ensureLabel(
+        "needs-info",
+        "fbca04",
+        "The factory has a question before it can build",
+        repoDir,
+      );
+      run(
+        "gh",
+        ["issue", "edit", String(n), "--remove-label", opts.label, "--add-label", "needs-info"],
+        repoDir,
+      );
+      comment(
+        "issue",
+        n,
+        `## lightsout has a question\n\n${question}\n\nAnswer by editing the issue, then add the \`${opts.label}\` label again.`,
+        repoDir,
+      );
+      run("git", ["worktree", "remove", "--force", worktree], repoDir);
+      run("git", ["branch", "-D", branch], repoDir);
+      log(`#${n}: the builder asked a question instead of building`);
+      record({ type: "question", repo, issue: n, costUsd: result.total_cost_usd ?? null, runDir });
+      continue;
     }
 
-    // The runner's own check: the agent's word isn't enough.
-    const readyOk = spawnSync(ready, { shell: true, cwd: worktree, stdio: "inherit" }).status === 0;
-    run("git", ["add", "-A"], worktree);
-    const changed = run("git", ["diff", "--cached", "--name-only"], worktree)
-      .split("\n")
-      .filter(Boolean);
-    const numstat = run("git", ["diff", "--cached", "--numstat"], worktree);
-    const changedLines = numstat
-      .split("\n")
-      .filter(Boolean)
-      .reduce((sum, line) => {
-        const [added, removed] = line.split("\t");
-        return sum + (Number(added) || 0) + (Number(removed) || 0);
-      }, 0);
+    const readyOk = readyPasses(ready, worktree);
+    const { files: changed, lines: changedLines } = stagedChanges(worktree);
     const touched = gateFiles(changed);
     const summary = {
       issue: n,
@@ -332,10 +294,12 @@ export function runLocal(opts: RunOptions): void {
       if (!readyOk) prArgs.push("--draft");
       prUrl = run("gh", prArgs, worktree);
       log(`#${n}: opened ${prUrl}${readyOk ? "" : " as a draft, because ready failed"}`);
+      comment("issue", n, `Built: ${prUrl}. Review and the gate follow.`, repoDir);
+      opened.push({ issue: n, pr: Number(prUrl.split("/").at(-1)) });
       run("git", ["worktree", "remove", worktree], repoDir);
     }
 
-    const record = {
+    const runRecord = {
       at: new Date().toISOString(),
       repo,
       issue: n,
@@ -352,6 +316,7 @@ export function runLocal(opts: RunOptions): void {
       runDir,
     };
     mkdirSync(HOME, { recursive: true });
-    appendFileSync(join(HOME, "runs.jsonl"), `${JSON.stringify(record)}\n`);
+    appendFileSync(join(HOME, "runs.jsonl"), `${JSON.stringify(runRecord)}\n`);
   }
+  return opened;
 }

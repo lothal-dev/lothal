@@ -21,7 +21,9 @@ You are the reviewer, not the builder. You have not seen how the change was made
 4. **The repo's own rules:** anything in `AGENTS.md` or a code comment that says "when you change X, also update Y".
 5. **Weakened checks:** deleted or loosened tests, skipped lint rules, edits to `.claude/**`, `.github/**`, `package.json` scripts or `factory.yaml`.
 
-Ignore pure style. Formatting and lint are `ready`'s job.
+Ignore pure style. Formatting and lint are `ready`'s job, and CI runs the tests, so don't report "tests were not run".
+
+**Only report what a real user could hit with realistic input.** A loan of ₹10 crore is realistic; a return of 0.000000000000001% is not. Mark anything only reachable with absurd input, or purely a matter of taste, as `nit`: it is noted but doesn't block the merge.
 
 ## Output
 
@@ -34,7 +36,7 @@ Return JSON only:
   ],
   "findings": [
     {
-      "severity": "major | minor",
+      "severity": "major | minor | nit",
       "file": "path",
       "line": 0,
       "problem": "what goes wrong for a user, in one sentence",
