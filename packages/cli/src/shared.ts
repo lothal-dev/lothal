@@ -217,3 +217,58 @@ export function dispatchCi(branch: string, cwd: string): void {
   run("gh", ["workflow", "run", workflow, "--ref", branch], cwd);
   log(`started ${workflow} on ${branch}`);
 }
+
+/** Link to the GitHub Actions run, when running there. */
+export function runUrl(): string {
+  const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
+  return GITHUB_RUN_ID
+    ? `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`
+    : "";
+}
+
+/** Adds or removes a label, ignoring "already there" and "not there". */
+export function setLabel(
+  kind: "issue" | "pr",
+  n: number,
+  label: string,
+  on: boolean,
+  cwd: string,
+): void {
+  try {
+    run("gh", [kind, "edit", String(n), on ? "--add-label" : "--remove-label", label], cwd);
+  } catch {
+    // Missing label or already in that state: not worth failing a run over.
+  }
+}
+
+export function errorText(error: unknown): string {
+  const e = error as { message?: string; stderr?: string };
+  return ((e.stderr || e.message || String(error)) + "").trim().split("\n").slice(-6).join("\n");
+}
+
+/** Reports a failed step on the issue, so a failure never goes unnoticed. */
+export function reportFailure(issue: number, step: string, error: unknown, cwd: string): void {
+  log(`#${issue}: ${step} failed: ${errorText(error)}`);
+  try {
+    ensureLabel("factory-failed", "b60205", "A factory run failed; see the comment", cwd);
+    setLabel("issue", issue, "factory-failed", true, cwd);
+    const link = runUrl();
+    comment(
+      "issue",
+      issue,
+      [
+        `## lightsout: ${step} failed`,
+        "",
+        "```",
+        errorText(error),
+        "```",
+        link ? `Run log: ${link}` : "",
+        "",
+        `To retry, remove and add the \`factory\` label.`,
+      ].join("\n"),
+      cwd,
+    );
+  } catch {
+    // Reporting is best effort.
+  }
+}

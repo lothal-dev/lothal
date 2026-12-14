@@ -10,7 +10,10 @@ import {
   ensureLabel,
   readyPasses,
   record,
+  reportFailure,
   runBuilder,
+  runUrl,
+  setLabel,
   stagedChanges,
 } from "./shared.ts";
 import {
@@ -171,162 +174,193 @@ export function runLocal(opts: RunOptions): { issue: number; pr: number }[] {
     return opened;
   }
 
+  ensureLabel("building", "1d76db", "The factory is building this issue", repoDir);
   for (const n of numbers) {
-    const issue = fetchIssue(repo, n, opts.label, repoDir);
-    const branch = branchName(n);
+    let worktreeToClean: string | undefined;
+    try {
+      const issue = fetchIssue(repo, n, opts.label, repoDir);
+      const branch = branchName(n);
 
-    if (!issue.labelledAt || !issue.labelledBy) {
-      log(`#${n}: no "${opts.label}" label event found, skipped`);
-      continue;
-    }
-    const permission = permissionOf(repo, issue.labelledBy, repoDir);
-    if (!WRITE_PERMISSIONS.has(permission)) {
-      log(
-        `#${n}: labelled by ${issue.labelledBy} (${permission}), who can't approve builds, skipped`,
+      if (!issue.labelledAt || !issue.labelledBy) {
+        log(`#${n}: no "${opts.label}" label event found, skipped`);
+        continue;
+      }
+      const permission = permissionOf(repo, issue.labelledBy, repoDir);
+      if (!WRITE_PERMISSIONS.has(permission)) {
+        log(
+          `#${n}: labelled by ${issue.labelledBy} (${permission}), who can't approve builds, skipped`,
+        );
+        continue;
+      }
+      if (!labelledAfterLastEdit(issue.lastEditedAt, issue.labelledAt)) {
+        log(
+          `#${n}: edited after the label went on. Remove and re-add the label to approve the new text. Skipped`,
+        );
+        continue;
+      }
+      const doneWhen = parseDoneWhen(issue.body);
+      if (doneWhen.length === 0) {
+        log(`#${n}: no "Done when" lines, skipped`);
+        continue;
+      }
+      const openPrs = JSON.parse(
+        run("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "number"], repoDir),
+      ) as unknown[];
+      if (openPrs.length > 0) {
+        log(`#${n}: a pull request from ${branch} is already open, skipped`);
+        continue;
+      }
+
+      const started = Date.now();
+      const runDir = join(
+        HOME,
+        "runs",
+        repo.replace("/", "__"),
+        `${n}-${new Date().toISOString().replaceAll(":", "-")}`,
       );
-      continue;
-    }
-    if (!labelledAfterLastEdit(issue.lastEditedAt, issue.labelledAt)) {
-      log(
-        `#${n}: edited after the label went on. Remove and re-add the label to approve the new text. Skipped`,
+      mkdirSync(runDir, { recursive: true });
+      writeFileSync(join(runDir, "issue.md"), `# ${issue.title}\n\n${issue.body}\n`);
+
+      const worktree = join(
+        dirname(repoDir),
+        ".lightsout-worktrees",
+        `${repo.split("/")[1]}-issue-${n}`,
       );
-      continue;
-    }
-    const doneWhen = parseDoneWhen(issue.body);
-    if (doneWhen.length === 0) {
-      log(`#${n}: no "Done when" lines, skipped`);
-      continue;
-    }
-    const openPrs = JSON.parse(
-      run("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "number"], repoDir),
-    ) as unknown[];
-    if (openPrs.length > 0) {
-      log(`#${n}: a pull request from ${branch} is already open, skipped`);
-      continue;
-    }
+      if (existsSync(worktree)) {
+        log(`#${n}: worktree ${worktree} already exists, skipped`);
+        continue;
+      }
+      run("git", ["fetch", "origin", base], repoDir);
+      run("git", ["worktree", "add", "-b", branch, worktree, `origin/${base}`], repoDir);
+      worktreeToClean = worktree;
+      setLabel("issue", n, "building", true, repoDir);
+      log(`#${n}: building in ${worktree}`);
 
-    const started = Date.now();
-    const runDir = join(
-      HOME,
-      "runs",
-      repo.replace("/", "__"),
-      `${n}-${new Date().toISOString().replaceAll(":", "-")}`,
-    );
-    mkdirSync(runDir, { recursive: true });
-    writeFileSync(join(runDir, "issue.md"), `# ${issue.title}\n\n${issue.body}\n`);
+      const { install, ready, maxChangedLines } = projectCommands(worktree);
+      spawnSync(install, { shell: true, cwd: worktree, stdio: "inherit" });
 
-    const worktree = join(
-      dirname(repoDir),
-      ".lightsout-worktrees",
-      `${repo.split("/")[1]}-issue-${n}`,
-    );
-    if (existsSync(worktree)) {
-      log(`#${n}: worktree ${worktree} already exists, skipped`);
-      continue;
-    }
-    run("git", ["fetch", "origin", base], repoDir);
-    run("git", ["worktree", "add", "-b", branch, worktree, `origin/${base}`], repoDir);
-    log(`#${n}: building in ${worktree}`);
+      const builder = runBuilder(buildPrompt(issue), worktree, ready, runDir, opts);
+      const result = builder;
+      const agent = { status: builder.exitCode };
 
-    const { install, ready, maxChangedLines } = projectCommands(worktree);
-    spawnSync(install, { shell: true, cwd: worktree, stdio: "inherit" });
+      // The builder may stop and ask instead of guessing.
+      const questionPath = join(worktree, ".lightsout", "question.md");
+      if (existsSync(questionPath)) {
+        const question = readFileSync(questionPath, "utf8").trim();
+        ensureLabel(
+          "needs-info",
+          "fbca04",
+          "The factory has a question before it can build",
+          repoDir,
+        );
+        run(
+          "gh",
+          ["issue", "edit", String(n), "--remove-label", opts.label, "--add-label", "needs-info"],
+          repoDir,
+        );
+        comment(
+          "issue",
+          n,
+          `## lightsout has a question\n\n${question}\n\nAnswer by editing the issue, then add the \`${opts.label}\` label again.`,
+          repoDir,
+        );
+        run("git", ["worktree", "remove", "--force", worktree], repoDir);
+        run("git", ["branch", "-D", branch], repoDir);
+        worktreeToClean = undefined;
+        log(`#${n}: the builder asked a question instead of building`);
+        record({
+          type: "question",
+          repo,
+          issue: n,
+          costUsd: result.total_cost_usd ?? null,
+          runDir,
+        });
+        continue;
+      }
 
-    const builder = runBuilder(buildPrompt(issue), worktree, ready, runDir, opts);
-    const result = builder;
-    const agent = { status: builder.exitCode };
+      const readyOk = readyPasses(ready, worktree);
+      const { files: changed, lines: changedLines } = stagedChanges(worktree);
+      const touched = gateFiles(changed);
+      const summary = {
+        issue: n,
+        doneWhen,
+        readyOk,
+        changedLines,
+        maxChangedLines: opts.maxChangedLines ?? maxChangedLines ?? 200,
+        gateFilesTouched: touched,
+        costUsd: result.total_cost_usd,
+        turns: result.num_turns,
+        minutes: (Date.now() - started) / 60000,
+      };
 
-    // The builder may stop and ask instead of guessing.
-    const questionPath = join(worktree, ".lightsout", "question.md");
-    if (existsSync(questionPath)) {
-      const question = readFileSync(questionPath, "utf8").trim();
-      ensureLabel(
-        "needs-info",
-        "fbca04",
-        "The factory has a question before it can build",
-        repoDir,
-      );
-      run(
-        "gh",
-        ["issue", "edit", String(n), "--remove-label", opts.label, "--add-label", "needs-info"],
-        repoDir,
-      );
-      comment(
-        "issue",
-        n,
-        `## lightsout has a question\n\n${question}\n\nAnswer by editing the issue, then add the \`${opts.label}\` label again.`,
-        repoDir,
-      );
-      run("git", ["worktree", "remove", "--force", worktree], repoDir);
-      run("git", ["branch", "-D", branch], repoDir);
-      log(`#${n}: the builder asked a question instead of building`);
-      record({ type: "question", repo, issue: n, costUsd: result.total_cost_usd ?? null, runDir });
-      continue;
-    }
+      let prUrl: string | undefined;
+      if (changed.length === 0) {
+        log(`#${n}: the agent made no changes`);
+        comment(
+          "issue",
+          n,
+          `lightsout ran but made no changes.${runUrl() ? ` Run log: ${runUrl()}` : ""}`,
+          repoDir,
+        );
+      } else if (opts.dryRun) {
+        log(`#${n}: dry run, nothing pushed. Review the worktree: ${worktree}`);
+        writeFileSync(join(runDir, "pr-body.md"), prBody(summary));
+      } else {
+        run("git", ["commit", "-m", `${issue.title} (#${n})`], worktree);
+        run("git", ["push", "-u", "origin", branch], worktree);
+        dispatchCi(branch, repoDir);
+        const prArgs = [
+          "pr",
+          "create",
+          "--head",
+          branch,
+          "--base",
+          base,
+          "--title",
+          issue.title,
+          "--body",
+          prBody(summary),
+        ];
+        if (!readyOk) prArgs.push("--draft");
+        prUrl = run("gh", prArgs, worktree);
+        log(`#${n}: opened ${prUrl}${readyOk ? "" : " as a draft, because ready failed"}`);
+        comment("issue", n, `Built: ${prUrl}. Review and the gate follow.`, repoDir);
+        opened.push({ issue: n, pr: Number(prUrl.split("/").at(-1)) });
+        run("git", ["worktree", "remove", worktree], repoDir);
+        worktreeToClean = undefined;
+      }
 
-    const readyOk = readyPasses(ready, worktree);
-    const { files: changed, lines: changedLines } = stagedChanges(worktree);
-    const touched = gateFiles(changed);
-    const summary = {
-      issue: n,
-      doneWhen,
-      readyOk,
-      changedLines,
-      maxChangedLines: opts.maxChangedLines ?? maxChangedLines ?? 200,
-      gateFilesTouched: touched,
-      costUsd: result.total_cost_usd,
-      turns: result.num_turns,
-      minutes: (Date.now() - started) / 60000,
-    };
-
-    let prUrl: string | undefined;
-    if (changed.length === 0) {
-      log(`#${n}: the agent made no changes`);
-    } else if (opts.dryRun) {
-      log(`#${n}: dry run, nothing pushed. Review the worktree: ${worktree}`);
-      writeFileSync(join(runDir, "pr-body.md"), prBody(summary));
-    } else {
-      run("git", ["commit", "-m", `${issue.title} (#${n})`], worktree);
-      run("git", ["push", "-u", "origin", branch], worktree);
-      dispatchCi(branch, repoDir);
-      const prArgs = [
-        "pr",
-        "create",
-        "--head",
+      const runRecord = {
+        at: new Date().toISOString(),
+        type: "build",
+        repo,
+        issue: n,
         branch,
-        "--base",
-        base,
-        "--title",
-        issue.title,
-        "--body",
-        prBody(summary),
-      ];
-      if (!readyOk) prArgs.push("--draft");
-      prUrl = run("gh", prArgs, worktree);
-      log(`#${n}: opened ${prUrl}${readyOk ? "" : " as a draft, because ready failed"}`);
-      comment("issue", n, `Built: ${prUrl}. Review and the gate follow.`, repoDir);
-      opened.push({ issue: n, pr: Number(prUrl.split("/").at(-1)) });
-      run("git", ["worktree", "remove", worktree], repoDir);
+        dryRun: opts.dryRun,
+        readyOk,
+        changedLines,
+        gateFilesTouched: touched,
+        costUsd: result.total_cost_usd ?? null,
+        turns: result.num_turns ?? null,
+        agentError: result.is_error ?? agent.status !== 0,
+        minutes: Number(summary.minutes.toFixed(1)),
+        pr: prUrl ?? null,
+        runDir,
+      };
+      mkdirSync(HOME, { recursive: true });
+      appendFileSync(join(HOME, "runs.jsonl"), `${JSON.stringify(runRecord)}\n`);
+    } catch (error) {
+      reportFailure(n, "build", error, repoDir);
+    } finally {
+      setLabel("issue", n, "building", false, repoDir);
+      if (worktreeToClean && !opts.dryRun) {
+        try {
+          run("git", ["worktree", "remove", "--force", worktreeToClean], repoDir);
+        } catch {
+          // Already gone.
+        }
+      }
     }
-
-    const runRecord = {
-      at: new Date().toISOString(),
-      type: "build",
-      repo,
-      issue: n,
-      branch,
-      dryRun: opts.dryRun,
-      readyOk,
-      changedLines,
-      gateFilesTouched: touched,
-      costUsd: result.total_cost_usd ?? null,
-      turns: result.num_turns ?? null,
-      agentError: result.is_error ?? agent.status !== 0,
-      minutes: Number(summary.minutes.toFixed(1)),
-      pr: prUrl ?? null,
-      runDir,
-    };
-    mkdirSync(HOME, { recursive: true });
-    appendFileSync(join(HOME, "runs.jsonl"), `${JSON.stringify(runRecord)}\n`);
   }
   return opened;
 }

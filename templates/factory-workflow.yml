@@ -12,6 +12,12 @@ on:
         required: false
         type: number
         default: 0
+      mode:
+        description: "run, or doctor to check the setup without using Claude"
+        required: false
+        type: choice
+        options: [run, doctor]
+        default: run
 
 concurrency:
   # One factory run at a time: runs share the Claude subscription and the preview builds.
@@ -31,6 +37,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'factory'
     uses: mbaljeetsingh/lightsout/.github/workflows/factory.yml@<commit sha>
     with:
-      issue: ${{ github.event.issue.number || inputs.issue }}
+      issue: ${{ github.event.issue.number || inputs.issue || 0 }}
+      mode: ${{ inputs.mode || 'run' }}
     secrets:
       claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

@@ -1,0 +1,37 @@
+# Triage as a reusable workflow: checks a new or edited issue and asks the author for anything
+# missing. Never starts a build. Without a Claude token it runs the free form check only.
+name: lightsout-triage
+
+on:
+  workflow_call:
+    inputs:
+      issue:
+        required: true
+        type: number
+    secrets:
+      claude-token:
+        required: false
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LIGHTSOUT_CLAUDE_TOKEN: ${{ secrets.claude-token }}
+      LIGHTSOUT_REQUIRE_TOKEN: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: mbaljeetsingh/lightsout
+          ref: ${{ github.job_workflow_sha || 'main' }}
+          path: .lightsout-kit
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .lightsout-kit/.nvmrc
+      - name: Install Claude Code
+        if: env.LIGHTSOUT_CLAUDE_TOKEN != ''
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Triage
+        run: node .lightsout-kit/packages/cli/src/cli.ts triage --issue ${{ inputs.issue }}

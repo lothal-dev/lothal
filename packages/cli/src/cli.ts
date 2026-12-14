@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { doctor } from "./doctor.ts";
 import { fixPr } from "./fix.ts";
 import { gatePr } from "./gate.ts";
 import { reviewPr } from "./review.ts";
 import { runLocal } from "./run-local.ts";
-import { claudeAccount, claudeEnv, log, readFactory } from "./shared.ts";
+import { triageIssue } from "./triage.ts";
+import { claudeAccount, claudeEnv, log, readFactory, reportFailure } from "./shared.ts";
 
 const USAGE = `Usage:
   lightsout run [options]      Build each open issue labelled "factory", then review, fix and gate its PR
   lightsout review --pr <n>    Review a PR with a separate, read-only agent
   lightsout fix --pr <n>       Answer the latest review's findings on the PR's branch
   lightsout gate --pr <n>      Merge (auto mode) or label the PR "would-merge" / "needs-person"
+  lightsout triage --issue <n> Check a new issue and ask the author for anything missing
+  lightsout doctor             Check this repo is ready for the factory (no model usage)
+  --skip-ready             doctor: don't run install and ready
 
 run options:
   --repo-dir <path>        Repository to work on (default: current directory)
@@ -38,6 +43,7 @@ const { positionals, values } = parseArgs({
     pr: { type: "string" },
     post: { type: "boolean", default: false },
     "build-only": { type: "boolean", default: false },
+    "skip-ready": { type: "boolean", default: false },
     label: { type: "string", default: "factory" },
     "dry-run": { type: "boolean", default: false },
     "max-fix-rounds": { type: "string", default: "2" },
@@ -52,15 +58,22 @@ const { positionals, values } = parseArgs({
 const command = positionals[0];
 if (
   values.help ||
-  !["run", "review", "fix", "gate"].includes(command ?? "") ||
-  (command !== "run" && !values.pr)
+  !["run", "review", "fix", "gate", "triage", "doctor"].includes(command ?? "") ||
+  (["review", "fix", "gate"].includes(command ?? "") && !values.pr) ||
+  (command === "triage" && !values.issue)
 ) {
   process.stdout.write(USAGE);
   process.exit(values.help ? 0 : 1);
 }
 
 const repoDir = values["repo-dir"] ?? process.cwd();
-if (process.env.LIGHTSOUT_REQUIRE_TOKEN === "1" && !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN) {
+if (command === "doctor")
+  process.exit(doctor({ repoDir, skipReady: values["skip-ready"] }) ? 0 : 1);
+if (
+  process.env.LIGHTSOUT_REQUIRE_TOKEN === "1" &&
+  !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN &&
+  command !== "triage"
+) {
   log(
     "no Claude token: set the CLAUDE_CODE_OAUTH_TOKEN secret (from `claude setup-token`). Nothing was run.",
   );
@@ -82,7 +95,15 @@ const review = (pr: number) =>
     model: values.model,
   });
 
-if (command === "review") {
+if (command === "triage") {
+  triageIssue({
+    repoDir,
+    issue: Number(values.issue),
+    formOnly: !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN && process.env.LIGHTSOUT_REQUIRE_TOKEN === "1",
+    maxBudgetUsd: Number(values["max-budget-usd"] ?? "1"),
+    model: values.model,
+  });
+} else if (command === "review") {
   reviewPr({
     repoDir,
     pr: Number(values.pr),
@@ -105,13 +126,21 @@ if (command === "review") {
   });
   if (!values["build-only"] && !values["dry-run"]) {
     const { reviewFixRounds } = readFactory(repoDir);
-    for (const { pr } of opened) {
-      let result = review(pr);
-      for (let round = 0; round < reviewFixRounds && result.verdict === "flag"; round++) {
-        if (!fixPr({ repoDir, pr, ...limits })) break;
-        result = review(pr);
+    for (const { issue, pr } of opened) {
+      try {
+        let result = review(pr);
+        for (let round = 0; round < reviewFixRounds && result.verdict === "flag"; round++) {
+          if (!fixPr({ repoDir, pr, ...limits })) break;
+          result = review(pr);
+        }
+      } catch (error) {
+        reportFailure(issue, `review of PR #${pr}`, error, repoDir);
       }
-      gatePr({ repoDir, pr });
+      try {
+        gatePr({ repoDir, pr });
+      } catch (error) {
+        reportFailure(issue, `gate on PR #${pr}`, error, repoDir);
+      }
     }
   }
 }

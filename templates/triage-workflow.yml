@@ -1,0 +1,25 @@
+# Triage new and edited issues from collaborators (or any issue a maintainer labels "triage").
+name: triage
+
+on:
+  issues:
+    types: [opened, edited, reopened, labeled]
+
+concurrency:
+  group: triage-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  triage:
+    if: >-
+      (github.event.action != 'labeled' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association))
+      || github.event.label.name == 'triage'
+    uses: mbaljeetsingh/lightsout/.github/workflows/triage.yml@<commit sha>
+    with:
+      issue: ${{ github.event.issue.number }}
+    secrets:
+      claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

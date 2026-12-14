@@ -11,6 +11,11 @@ on:
         required: false
         type: number
         default: 0
+      mode:
+        description: "run: build issues. doctor: check the setup only (no model usage)"
+        required: false
+        type: string
+        default: run
       ci-workflow:
         description: The project's CI workflow file, started on factory branches
         required: false
@@ -19,7 +24,7 @@ on:
     secrets:
       claude-token:
         description: Token from `claude setup-token` for the subscription the factory runs on
-        required: true
+        required: false
 
 jobs:
   factory:
@@ -34,6 +39,7 @@ jobs:
       VP_GIT_HOOKS: "0"
     steps:
       - name: Refuse to run without the project's Claude token
+        if: inputs.mode != 'doctor'
         run: |
           if [ -z "$LIGHTSOUT_CLAUDE_TOKEN" ]; then
             echo "::error::Set the CLAUDE_CODE_OAUTH_TOKEN secret (from claude setup-token). Nothing was run."
@@ -63,7 +69,13 @@ jobs:
         run: |
           git config --global user.name "lightsout[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Check the setup
+        if: inputs.mode == 'doctor'
+        run: |
+          echo ".lightsout-kit/" >> .git/info/exclude
+          node .lightsout-kit/packages/cli/src/cli.ts doctor
       - name: Build, review, fix and gate
+        if: inputs.mode != 'doctor'
         run: |
           echo ".lightsout-kit/" >> .git/info/exclude
           if [ "${{ inputs.issue }}" = "0" ]; then
