@@ -21,7 +21,7 @@ body:
       description: |
         Outcomes, one per line: what a user sees or a test can check, not how to code it.
         Someone who didn't write this issue must be able to tell yes or no.
-        Use worked examples where you can, for example "₹10,00,000 at 9% for 20 years gives an EMI of ₹8,997".
+        Use worked examples where you can, for example "a cart of 3 items at $10 each shows a total of $30.00".
       placeholder: |
         - [ ] ...
         - [ ] ...
