@@ -23,9 +23,11 @@ const HOOK = resolve(dirname(fileURLToPath(import.meta.url)), "../../../hooks/st
  */
 export function claudeEnv(): Record<string, string> {
   const fromFile = join(HOME, "claude-token");
-  const token =
-    process.env.LIGHTSOUT_CLAUDE_TOKEN ??
-    (existsSync(fromFile) ? readFileSync(fromFile, "utf8").trim() : "");
+  const raw =
+    process.env.LIGHTSOUT_CLAUDE_TOKEN ||
+    (existsSync(fromFile) ? readFileSync(fromFile, "utf8") : "");
+  // A token copied from a wrapped terminal line can pick up spaces or line breaks.
+  const token = raw.replace(/\s+/g, "");
   return token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {};
 }
 

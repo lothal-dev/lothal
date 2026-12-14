@@ -213,7 +213,7 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
     if (changed.length === 0) {
       // Reported as a failure, so a backlog run doesn't build it again until someone re-approves it.
       if (opts.dryRun) log(`#${n}: dry run, and the builder made no changes`);
-      else reportFailure(n, "build", new Error("The builder made no changes."), repoDir);
+      else reportFailure(n, "build", new Error(noChangeReason(builder)), repoDir);
     } else if (opts.dryRun) {
       log(`#${n}: dry run, nothing pushed. Review the worktree: ${worktree}`);
       writeFileSync(join(runDir, "pr-body.md"), prBody(summary));
@@ -411,4 +411,19 @@ function continueInNewRun(base: string, cwd: string): void {
   } catch (error) {
     log(`couldn't start ${workflow} again: ${errorText(error)}. Start it by hand.`);
   }
+}
+
+/** Why the builder produced nothing: the agent's own error when it failed, so a bad token is obvious. */
+export function noChangeReason(builder: { isError: boolean; result?: string }): string {
+  if (!builder.isError) return "The builder made no changes.";
+  const said = (builder.result ?? "").trim();
+  if (/401|authenticat|token is invalid|expired/i.test(said)) {
+    return `Claude rejected the token: ${said}\nMake a new one with \`claude setup-token\` (signed in to the right account) and set it again as the CLAUDE_CODE_OAUTH_TOKEN secret, pasted as one line.`;
+  }
+  if (/usage limit|rate limit|429|overloaded/i.test(said)) {
+    return `Claude's usage limit was reached: ${said}\nRetry once the limit resets.`;
+  }
+  return said
+    ? `The builder stopped with an error: ${said}`
+    : "The builder stopped with an error and made no changes.";
 }

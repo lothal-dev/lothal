@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { noChangeReason } from "./run-local.ts";
 import { agentEnv } from "./shared.ts";
 
 describe("agentEnv", () => {
@@ -48,5 +49,24 @@ describe("agentEnv", () => {
     expect(env.ANTHROPIC_API_KEY).toBe("sk-ant");
     expect(env.LIGHTSOUT_READY_CMD).toBe("pnpm ready");
     expect(env.GIT_TERMINAL_PROMPT).toBe("0");
+  });
+});
+
+describe("noChangeReason", () => {
+  it("names a rejected token", () => {
+    expect(
+      noChangeReason({
+        isError: true,
+        result: "Failed to authenticate. API Error: 401 OAuth access token is invalid.",
+      }),
+    ).toMatch(/rejected the token/);
+  });
+  it("names a usage limit", () => {
+    expect(noChangeReason({ isError: true, result: "Claude usage limit reached" })).toMatch(
+      /usage limit/,
+    );
+  });
+  it("keeps the plain message when the builder didn't fail", () => {
+    expect(noChangeReason({ isError: false })).toBe("The builder made no changes.");
   });
 });
