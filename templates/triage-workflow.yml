@@ -21,7 +21,8 @@ jobs:
     uses: mbaljeetsingh/lightsout/.github/workflows/triage.yml@<commit sha>
     with:
       issue: ${{ github.event.issue.number }}
-      # Only if a run stops with "Can't tell which lightsout commit this project pinned":
-      # lightsout-ref: <commit sha>
+      # The same commit as in "uses:" above. GitHub doesn't tell a called workflow which commit of
+      # itself is running, so the kit is checked out at this ref. Change both together.
+      lightsout-ref: <commit sha>
     secrets:
       claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

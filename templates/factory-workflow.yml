@@ -43,7 +43,8 @@ jobs:
       # Dispatch inputs arrive as text; the reusable workflow wants a number.
       issue: ${{ fromJSON(inputs.issue || '0') }}
       mode: ${{ inputs.mode || 'run' }}
-      # Only if a run stops with "Can't tell which lightsout commit this project pinned":
-      # lightsout-ref: <commit sha>
+      # The same commit as in "uses:" above. GitHub doesn't tell a called workflow which commit of
+      # itself is running, so the kit is checked out at this ref. Change both together.
+      lightsout-ref: <commit sha>
     secrets:
       claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
