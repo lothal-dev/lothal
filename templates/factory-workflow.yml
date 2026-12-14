@@ -37,7 +37,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'factory'
     uses: mbaljeetsingh/lightsout/.github/workflows/factory.yml@<commit sha>
     with:
-      issue: ${{ github.event.issue.number || inputs.issue || 0 }}
+      # Dispatch inputs arrive as text; the reusable workflow wants a number.
+      issue: ${{ fromJSON(github.event.issue.number || inputs.issue || '0') }}
       mode: ${{ inputs.mode || 'run' }}
     secrets:
       claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
