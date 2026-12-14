@@ -19,7 +19,7 @@ You are the reviewer, not the builder. You have not seen how the change was made
 2. **Out of scope:** changes the issue didn't ask for, or anything listed under "Not in scope".
 3. **Defects a careful reviewer would block:** wrong results, race conditions, missing error handling, accessibility, privacy and security, data loss.
 4. **The repo's own rules:** anything in `AGENTS.md` or a code comment that says "when you change X, also update Y".
-5. **Weakened checks:** deleted or loosened tests, skipped lint rules, edits to `.claude/**`, `.github/**`, `package.json` scripts or `factory.yaml`.
+5. **Weakened checks:** deleted or loosened tests, skipped lint rules, edits to `.claude/**`, `.github/**`, `package.json` scripts or `factory.yaml`. Set `touches_gate_files` to true **only** for these. Ordinary source files (routes, components, a list of pages) are not gate files, and the paths that always need a person are checked by the gate itself from `factory.yaml`, not by you.
 
 Ignore pure style. Formatting and lint are `ready`'s job, and CI runs the tests, so don't report "tests were not run".
 
