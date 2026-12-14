@@ -34,22 +34,33 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
   const cwd = resolve(opts.repoDir);
   const checks: Check[] = [];
   let repo = "";
-  checks.push(
-    attempt("GitHub CLI signed in", () => run("gh", ["api", "user", "--jq", ".login"], cwd)),
-  );
-  checks.push(
-    attempt("Repository and push access", () => {
-      repo = repoName(cwd);
-      const canPush = run(
-        "gh",
-        ["repo", "view", "--json", "viewerPermission", "-q", ".viewerPermission"],
-        cwd,
-      );
-      if (!["ADMIN", "MAINTAIN", "WRITE"].includes(canPush))
-        throw new Error(`${repo}: permission is ${canPush}`);
-      return `${repo} (${canPush.toLowerCase()})`;
-    }),
-  );
+  if (process.env.GITHUB_ACTIONS === "true") {
+    // Actions' own token can't read the user or the viewer's permission; the workflow grants it.
+    checks.push(
+      attempt("GitHub token", () => {
+        repo = repoName(cwd);
+        return `${repo}: the workflow's token`;
+      }),
+    );
+  } else {
+    checks.push(
+      attempt("GitHub CLI signed in", () => run("gh", ["api", "user", "--jq", ".login"], cwd)),
+    );
+    checks.push(
+      attempt("Repository and push access", () => {
+        repo = repoName(cwd);
+        const canPush = run(
+          "gh",
+          ["repo", "view", "--json", "viewerPermission", "-q", ".viewerPermission"],
+          cwd,
+        );
+        if (!["ADMIN", "MAINTAIN", "WRITE"].includes(canPush)) {
+          throw new Error(`${repo}: permission is ${canPush}`);
+        }
+        return `${repo} (${canPush.toLowerCase()})`;
+      }),
+    );
+  }
   checks.push(
     attempt("Can see who approves builds", () => {
       const owner = (repo || repoName(cwd)).split("/")[0];
