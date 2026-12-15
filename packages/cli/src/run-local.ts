@@ -2,6 +2,7 @@
 // The script, not the agent, reads GitHub, pushes and opens the PR.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { cleanup } from "./cleanup.ts";
 import { buildModel, protectedFiles } from "./config.ts";
 import {
   comment,
@@ -372,6 +373,14 @@ export function runLocal(opts: RunOptions): Opened[] {
         ) as Array<{ number: number }>
       ).map((i) => i.number);
 
+  // A backlog run holds the factory's queue: tidy up what earlier runs left before building.
+  if (!opts.issue && !opts.dryRun) {
+    try {
+      cleanup(repoDir);
+    } catch (error) {
+      log(`cleanup skipped: ${errorText(error).split("\n")[0]}`);
+    }
+  }
   if (numbers.length === 0) {
     log(`no open issues labelled "${opts.label}" in ${repo}`);
     return opened;
