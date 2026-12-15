@@ -29,6 +29,8 @@ export interface Approval {
   labels: string[];
   labelledAt?: string;
   labelledBy?: string;
+  /** Who opened the issue. */
+  author?: string;
   lastEditedAt?: string | null;
   /** When the title was last changed. */
   renamedAt?: string;

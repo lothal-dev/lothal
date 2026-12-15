@@ -72,7 +72,7 @@ interface IssueData extends Approval {
 
 function fetchIssue(repo: string, n: number, label: string, cwd: string): IssueData {
   const [owner, name] = repo.split("/");
-  const query = `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){issue(number:$n){number title body state lastEditedAt labels(first:100){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT,RENAMED_TITLE_EVENT],last:100){nodes{__typename ... on LabeledEvent{createdAt label{name} actor{login}} ... on RenamedTitleEvent{createdAt}}}}}}`;
+  const query = `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){issue(number:$n){number title body state lastEditedAt author{login} labels(first:100){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT,RENAMED_TITLE_EVENT],last:100){nodes{__typename ... on LabeledEvent{createdAt label{name} actor{login}} ... on RenamedTitleEvent{createdAt}}}}}}`;
   const out = JSON.parse(
     run(
       "gh",
@@ -112,7 +112,18 @@ function fetchIssue(repo: string, n: number, label: string, cwd: string): IssueD
     failedAt: lastLabel("factory-failed")?.createdAt,
     labelledAt: labelled?.createdAt,
     labelledBy: labelled?.actor?.login,
+    author: issue.author?.login,
   };
+}
+
+/** For a label the Actions bot added under auto_build, the person whose rights count: the author. */
+export function autoApprover(
+  issue: Pick<IssueData, "labelledBy" | "author" | "labels">,
+  autoBuild: "off" | "collaborators",
+): string | undefined {
+  const bot = issue.labelledBy === "github-actions" || issue.labelledBy === "github-actions[bot]";
+  if (!bot || autoBuild !== "collaborators" || !issue.labels.includes("triaged")) return undefined;
+  return issue.author;
 }
 
 function permissionOf(repo: string, login: string, cwd: string): string {
@@ -365,11 +376,12 @@ export function runLocal(opts: RunOptions): Opened[] {
         log(`#${n}: skipped: ${problem}`);
         continue;
       }
-      const permission = permissionOf(repo, issue.labelledBy!, repoDir);
+      // With intake.auto_build, triage adds the label as the Actions bot. That counts as approval only
+      // when triage found the issue ready and its author can push.
+      const approver = autoApprover(issue, readFactory(repoDir).autoBuild) ?? issue.labelledBy!;
+      const permission = permissionOf(repo, approver, repoDir);
       if (!WRITE_PERMISSIONS.has(permission)) {
-        log(
-          `#${n}: labelled by ${issue.labelledBy} (${permission}), who can't approve builds, skipped`,
-        );
+        log(`#${n}: approved by ${approver} (${permission}), who can't approve builds, skipped`);
         continue;
       }
       const doneWhen = parseDoneWhen(issue.body);
