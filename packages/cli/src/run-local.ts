@@ -25,6 +25,7 @@ import {
   stagedChanges,
   worktreePath,
   type AgentLimits,
+  runUrl,
 } from "./shared.ts";
 import {
   approvalProblem,
@@ -172,6 +173,7 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
   try {
     setLabel("issue", n, "building", true, repoDir);
     setLabel("issue", n, "factory-failed", false, repoDir);
+    setLabel("issue", n, "factory-paused", false, repoDir);
     log(`#${n}: building in ${worktree}`);
 
     const config = readFactory(worktree);
@@ -234,7 +236,17 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
     if (changed.length === 0) {
       // Reported as a failure, so a backlog run doesn't build it again until someone re-approves it.
       if (opts.dryRun) log(`#${n}: dry run, and the builder made no changes`);
-      else reportFailure(n, "build", new Error(noChangeReason(builder)), repoDir);
+      else {
+        const kind = builder.isError ? failureKind(builder.result ?? "") : "other";
+        if (kind === "usage" || kind === "transient") {
+          // Not this issue's fault: pause it, and the next run (or the hourly sweep) tries again.
+          pauseIssue(n, noChangeReason(builder), repoDir);
+          throw new StopBacklog(noChangeReason(builder).split("\n")[0]!);
+        }
+        reportFailure(n, "build", new Error(noChangeReason(builder)), repoDir);
+        // A rejected token fails every issue the same way: stop instead.
+        if (kind === "auth") throw new StopBacklog("Claude rejected the token");
+      }
     } else if (opts.dryRun) {
       log(`#${n}: dry run, nothing pushed. Review the worktree: ${worktree}`);
       writeFileSync(join(runDir, "pr-body.md"), prBody(summary));
@@ -415,6 +427,13 @@ export function runLocal(opts: RunOptions): Opened[] {
         opts.afterBuild?.(pr);
       }
     } catch (error) {
+      if (error instanceof StopBacklog) {
+        const rest = numbers.slice(numbers.indexOf(n) + 1);
+        log(
+          `stopping: ${error.message}${rest.length ? `. Not started: ${rest.map((x) => `#${x}`).join(", ")}` : ""}`,
+        );
+        break;
+      }
       reportFailure(n, "build", error, repoDir);
     }
   }
@@ -436,16 +455,67 @@ function continueInNewRun(base: string, cwd: string): void {
   }
 }
 
+/** Ends a backlog run early: whatever stopped this issue would stop the rest too. */
+export class StopBacklog extends Error {}
+
+export type FailureKind = "auth" | "usage" | "transient" | "other";
+
+/** What kind of failure the agent's error text describes. */
+export function failureKind(said: string): FailureKind {
+  if (/\b401\b|authenticat|token is invalid|invalid.*token|expired/i.test(said)) return "auth";
+  if (/usage limit|limit reached|rate limit|\b429\b|quota/i.test(said)) return "usage";
+  if (/overloaded|\b5\d\d\b|ECONNRESET|ETIMEDOUT|network|socket hang up|timed out/i.test(said))
+    return "transient";
+  return "other";
+}
+
+/** Labels the issue factory-paused, commenting only the first time, so hourly retries stay quiet. */
+function pauseIssue(n: number, reason: string, cwd: string): void {
+  log(`#${n}: paused: ${reason.split("\n")[0]}`);
+  try {
+    const labels = run(
+      "gh",
+      ["issue", "view", String(n), "--json", "labels", "--jq", '[.labels[].name] | join(",")'],
+      cwd,
+    ).split(",");
+    ensureLabel(
+      "factory-paused",
+      "c2e0c6",
+      "Waiting on a usage limit or an outage; retried automatically",
+      cwd,
+    );
+    setLabel("issue", n, "factory-paused", true, cwd);
+    if (!labels.includes("factory-paused")) {
+      const link = runUrl();
+      comment(
+        "issue",
+        n,
+        [
+          "## lightsout: paused",
+          "",
+          reason,
+          "",
+          "This isn't a problem with the issue. The next factory run (or the hourly sweep, if it's on) tries again by itself.",
+          link ? `Run log: ${link}` : "",
+        ].join("\n"),
+        cwd,
+      );
+    }
+  } catch {
+    // Best effort: the run log has the reason.
+  }
+}
+
 /** Why the builder produced nothing: the agent's own error when it failed, so a bad token is obvious. */
 export function noChangeReason(builder: { isError: boolean; result?: string }): string {
   if (!builder.isError) return "The builder made no changes.";
   const said = (builder.result ?? "").trim();
-  if (/401|authenticat|token is invalid|expired/i.test(said)) {
+  const kind = failureKind(said);
+  if (kind === "auth") {
     return `Claude rejected the token: ${said}\nMake a new one with \`claude setup-token\` (signed in to the right account) and set it again as the CLAUDE_CODE_OAUTH_TOKEN secret, pasted as one line.`;
   }
-  if (/usage limit|rate limit|429|overloaded/i.test(said)) {
-    return `Claude's usage limit was reached: ${said}\nRetry once the limit resets.`;
-  }
+  if (kind === "usage") return `Claude's usage limit was reached: ${said}`;
+  if (kind === "transient") return `Claude or the network had a temporary problem: ${said}`;
   return said
     ? `The builder stopped with an error: ${said}`
     : "The builder stopped with an error and made no changes.";

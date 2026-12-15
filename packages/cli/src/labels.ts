@@ -41,6 +41,12 @@ export const LABELS: FactoryLabel[] = [
     column: "Blocked",
   },
   {
+    name: "factory-paused",
+    color: "c2e0c6",
+    description: "Waiting on a usage limit or an outage; retried automatically",
+    column: "Blocked",
+  },
+  {
     name: "needs-person",
     color: "d93f0b",
     description: "The factory gate wants a person to look",
