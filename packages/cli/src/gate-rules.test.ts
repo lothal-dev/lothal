@@ -202,6 +202,8 @@ preview:
       install: "pnpm install",
       ready: "pnpm ready",
       label: "factory",
+      autoBuild: "off",
+      factoryWorkflow: "factory.yml",
       maxChangedLines: 300,
       maxFixRounds: undefined,
       maxBudgetUsd: undefined,
@@ -391,5 +393,15 @@ describe("people waiting", () => {
     const held = gateDecision({ ...base, peopleWaiting: ["maya"] });
     expect(held.pass).toBe(false);
     expect(held.reasons.join(" ")).toMatch(/maya asked for changes/);
+  });
+});
+
+describe("intake.auto_build", () => {
+  it("defaults to off and accepts collaborators", () => {
+    expect(parseFactoryYaml("").autoBuild).toBe("off");
+    expect(parseFactoryYaml("intake:\n  auto_build: collaborators\n").autoBuild).toBe(
+      "collaborators",
+    );
+    expect(() => parseFactoryYaml("intake:\n  auto_build: everyone\n")).toThrow();
   });
 });

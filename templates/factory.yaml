@@ -8,6 +8,10 @@ project:
   boot: pnpm dev
 
 intake:
+  # "collaborators": when triage finds an issue from someone with write access ready, it adds the
+  # label above and starts the factory. "off": a person adds the label. Issues from anyone else
+  # always wait for a person.
+  auto_build: off
   # Where issues live. Only "github" is supported for now. Teams on Linear or Jira can sync issues
   # into GitHub Issues with those tools' own GitHub integration; a direct adapter comes later if customers need it.
   tracker: github

@@ -12,6 +12,8 @@ concurrency:
 permissions:
   contents: read
   issues: write
+  # With intake.auto_build, triage starts the factory workflow for issues it finds ready.
+  actions: write
 
 jobs:
   triage:

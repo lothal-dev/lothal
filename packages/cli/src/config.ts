@@ -11,6 +11,13 @@ export interface Models {
 }
 
 export interface FactoryConfig {
+  /**
+   * "collaborators": when triage finds an issue from someone with write access ready, it adds the
+   * approval label and starts the factory. "off": a person adds the label.
+   */
+  autoBuild: "off" | "collaborators";
+  /** The project's factory workflow file, started by triage when auto_build is on. */
+  factoryWorkflow: string;
   install: string;
   ready: string;
   /** The label that approves a build. */
@@ -143,6 +150,17 @@ export function parseFactoryYaml(text: string): FactoryConfig {
     install: read("project", project, "install", "pnpm install", "a command", isText),
     ready: read("project", project, "ready", "pnpm ready", "a command", isText),
     label: read("intake", intake, "label", "factory", "a label name", isText),
+    autoBuild: read("intake", intake, "auto_build", "off", '"off" or "collaborators"', (v) =>
+      ["off", "collaborators"].includes(v as string),
+    ) as "off" | "collaborators",
+    factoryWorkflow: read(
+      "intake",
+      intake,
+      "workflow",
+      "factory.yml",
+      "a workflow file name",
+      isText,
+    ),
     maxChangedLines: read(
       "intake",
       intake,

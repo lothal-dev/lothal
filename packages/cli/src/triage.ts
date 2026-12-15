@@ -5,6 +5,9 @@ import { readFileSync } from "node:fs";
 import { extractJson } from "./review-format.ts";
 import { formCheck, TRIAGE_MARKER, triageComment, type Triage } from "./triage-rules.ts";
 import {
+  readFactory,
+  errorText,
+  defaultBranch,
   ensureLabel,
   log,
   newRunDir,
@@ -165,6 +168,7 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
   setLabel("issue", issue.number, "needs-info", !ready, cwd);
   setLabel("issue", issue.number, "triaged", ready, cwd);
   log(`#${issue.number}: ${ready ? "ready" : "not ready"}${form.ok ? "" : " (form check)"}`);
+  const autoBuilt = ready ? autoBuild(repo, issue.number, cwd) : false;
   record({
     type: "triage",
     repo,
@@ -173,6 +177,51 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
     formOk: form.ok,
     kind: triage?.kind ?? null,
     costUsd: costUsd ?? null,
+    autoBuilt,
   });
   return { ready };
+}
+
+/**
+ * With intake.auto_build: collaborators, a ready issue from someone with write access gets the
+ * approval label and the factory starts. A label added with the Actions token doesn't start
+ * workflows, so this starts the factory workflow itself, for the whole backlog (GitHub keeps only
+ * one waiting run, so the one that runs must pick up every approved issue).
+ */
+function autoBuild(repo: string, n: number, cwd: string): boolean {
+  let config;
+  try {
+    config = readFactory(cwd);
+  } catch {
+    return false;
+  }
+  if (config.autoBuild !== "collaborators") return false;
+  const info = JSON.parse(
+    run(
+      "gh",
+      ["api", `repos/${repo}/issues/${n}`, "--jq", "{a: .author_association, l: [.labels[].name]}"],
+      cwd,
+    ),
+  ) as { a: string; l: string[] };
+  if (!["OWNER", "MEMBER", "COLLABORATOR"].includes(info.a)) {
+    log(`#${n}: ready, but its author can't push, so a person adds ${config.label}`);
+    return false;
+  }
+  if (
+    info.l.includes(config.label) ||
+    info.l.includes("factory-failed") ||
+    info.l.includes("building")
+  )
+    return false;
+  setLabel("issue", n, config.label, true, cwd);
+  try {
+    const base = defaultBranch(cwd);
+    run("gh", ["workflow", "run", config.factoryWorkflow, "--ref", base, "-f", "issue=0"], cwd);
+    log(`#${n}: approved automatically (auto_build), started ${config.factoryWorkflow}`);
+  } catch (error) {
+    log(
+      `#${n}: labelled ${config.label}, but couldn't start ${config.factoryWorkflow} (${errorText(error).split("\n")[0]}); the next scheduled run picks it up`,
+    );
+  }
+  return true;
 }
