@@ -232,19 +232,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
     // GitHub doesn't run "Fixes #N" for merges made with the Actions token, so close it here.
     if (issue) {
       try {
-        run(
-          "gh",
-          [
-            "issue",
-            "close",
-            String(issue),
-            "--reason",
-            "completed",
-            "--comment",
-            `Merged in #${opts.pr}.`,
-          ],
-          repoDir,
-        );
+        run("gh", ["issue", "close", String(issue), "--reason", "completed"], repoDir);
       } catch {
         // Already closed, or the token can't: the merge itself stands.
       }

@@ -164,11 +164,12 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
   }
   // Without the model step, a clean form is as far as triage can vouch.
   const ready = form.ok && (opts.formOnly ? true : Boolean(triage?.ready));
-  upsertComment(repo, issue.number, triageComment({ form, triage }), cwd);
+  const autoEligible = ready && canAutoBuild(repo, issue.number, cwd);
+  upsertComment(repo, issue.number, triageComment({ form, triage, autoBuild: autoEligible }), cwd);
   setLabel("issue", issue.number, "needs-info", !ready, cwd);
   setLabel("issue", issue.number, "triaged", ready, cwd);
   log(`#${issue.number}: ${ready ? "ready" : "not ready"}${form.ok ? "" : " (form check)"}`);
-  const autoBuilt = ready ? autoBuild(repo, issue.number, cwd) : false;
+  const autoBuilt = autoEligible ? startAutoBuild(issue.number, cwd) : false;
   record({
     type: "triage",
     repo,
@@ -188,7 +189,7 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
  * workflows, so this starts the factory workflow itself, for the whole backlog (GitHub keeps only
  * one waiting run, so the one that runs must pick up every approved issue).
  */
-function autoBuild(repo: string, n: number, cwd: string): boolean {
+function canAutoBuild(repo: string, n: number, cwd: string): boolean {
   let config;
   try {
     config = readFactory(cwd);
@@ -207,16 +208,18 @@ function autoBuild(repo: string, n: number, cwd: string): boolean {
     log(`#${n}: ready, but its author can't push, so a person adds ${config.label}`);
     return false;
   }
-  if (
-    info.l.includes(config.label) ||
-    info.l.includes("factory-failed") ||
-    info.l.includes("building")
-  )
-    return false;
+  return !info.l.some((l) => [config.label, "factory-failed", "building"].includes(l));
+}
+
+function startAutoBuild(n: number, cwd: string): boolean {
+  const config = readFactory(cwd);
   setLabel("issue", n, config.label, true, cwd);
   try {
-    const base = defaultBranch(cwd);
-    run("gh", ["workflow", "run", config.factoryWorkflow, "--ref", base, "-f", "issue=0"], cwd);
+    run(
+      "gh",
+      ["workflow", "run", config.factoryWorkflow, "--ref", defaultBranch(cwd), "-f", "issue=0"],
+      cwd,
+    );
     log(`#${n}: approved automatically (auto_build), started ${config.factoryWorkflow}`);
   } catch (error) {
     log(

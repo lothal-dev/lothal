@@ -43,7 +43,12 @@ export interface Triage {
 
 export const TRIAGE_MARKER = "<!-- lightsout:triage -->";
 
-export function triageComment(result: { form: FormCheck; triage?: Triage }): string {
+export function triageComment(result: {
+  form: FormCheck;
+  triage?: Triage;
+  /** True when auto_build will approve it: the factory starts without a person. */
+  autoBuild?: boolean;
+}): string {
   const lines = [TRIAGE_MARKER, "## lightsout triage", ""];
   if (!result.form.ok) {
     lines.push(
@@ -59,7 +64,9 @@ export function triageComment(result: { form: FormCheck; triage?: Triage }): str
     const t = result.triage;
     lines.push(
       t.ready
-        ? "**Ready for the factory.** A maintainer can add the `factory` label."
+        ? result.autoBuild
+          ? "**Ready for the factory.** It starts building now (auto_build)."
+          : "**Ready for the factory.** A maintainer can add the `factory` label."
         : "**Not ready yet.**",
       "",
       t.summary,
