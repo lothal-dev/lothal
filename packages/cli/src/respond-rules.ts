@@ -20,6 +20,8 @@ export interface PrReview {
   body: string | null;
   submitted_at: string;
   html_url?: string;
+  /** The commit the review was left on. */
+  commit_id?: string;
 }
 export interface PrReviewComment extends PrComment {
   path: string;
@@ -129,4 +131,18 @@ export function peopleWaiting(
     if (!approved) waiting.push(login);
   }
   return waiting.sort();
+}
+
+/** People with write access whose latest review approves this exact commit. */
+export function approvalsAt(reviews: PrReview[], sha: string): string[] {
+  const latest = new Map<string, PrReview>();
+  for (const r of reviews) {
+    if (!isPerson(r.user, r.author_association) || r.state === "COMMENTED") continue;
+    const prev = latest.get(r.user.login);
+    if (!prev || prev.submitted_at < r.submitted_at) latest.set(r.user.login, r);
+  }
+  return [...latest.values()]
+    .filter((r) => r.state === "APPROVED" && r.commit_id === sha)
+    .map((r) => r.user.login)
+    .sort();
 }

@@ -20,6 +20,8 @@ export interface GateInput {
   neverAuto: string[];
   /** People with write access who asked for changes and haven't approved since. */
   peopleWaiting?: string[];
+  /** People with write access who approved the current head commit. */
+  approvedBy?: string[];
 }
 
 export interface GateDecision {
@@ -61,7 +63,11 @@ export function gateDecision(input: GateInput): GateDecision {
       reasons.push(`CI check \`${check.name}\` is ${state(check.conclusion)}.`);
   }
 
-  if (input.peopleWaiting && input.peopleWaiting.length > 0) {
+  // A person with write access approved this exact commit: they have looked, so the rules that
+  // only exist to get a person to look (protected files, size, their own change requests) are met.
+  // CI and the lightsout review still have to pass.
+  const approved = (input.approvedBy ?? []).length > 0;
+  if (!approved && input.peopleWaiting && input.peopleWaiting.length > 0) {
     reasons.push(
       `${input.peopleWaiting.join(", ")} asked for changes: the PR merges once they approve it.`,
     );
@@ -83,13 +89,13 @@ export function gateDecision(input: GateInput): GateDecision {
     );
   }
   const touched = protectedFiles(input.files, input.neverAuto);
-  if (touched.length > 0) {
+  if (touched.length > 0 && !approved) {
     reasons.push(
       `Touches files that never merge by themselves: ${touched.map((f) => `\`${f}\``).join(", ")}.`,
     );
   }
   // Written so that a limit that isn't a number can never pass.
-  if (!(input.changedLines <= input.maxChangedLines)) {
+  if (!approved && !(input.changedLines <= input.maxChangedLines)) {
     reasons.push(
       `${input.changedLines} changed lines outside tests, over the ${input.maxChangedLines} limit.`,
     );

@@ -76,6 +76,8 @@ The builder makes the changes on the same branch and replies with what it did, o
 
 **A PR someone asked to change waits for that person:** it merges once they approve it, so the gate never merges past them. Approving re-runs the gate.
 
+**An approval from someone with write access, on the latest commit, means a person has looked.** It covers protected files, the size limit and that person's own change requests, and the gate then merges. CI and the lightsout review still have to pass. GitHub's "Approve and run workflows" button isn't an approval: it only lets CI run on a PR the bot opened.
+
 Comments from people without write access are ignored. After 3 rounds the factory stops and leaves the PR to a person.
 
 ## 6. When builds start

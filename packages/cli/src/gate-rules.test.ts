@@ -405,3 +405,37 @@ describe("intake.auto_build", () => {
     expect(() => parseFactoryYaml("intake:\n  auto_build: everyone\n")).toThrow();
   });
 });
+
+describe("a person's approval", () => {
+  const base = {
+    isDraft: false,
+    checks: [{ name: "ready", conclusion: "SUCCESS" }],
+    requiredChecks: ["ready"],
+    review: { verdict: "clean" as const, findings: 0 },
+    requireReviews: ["lightsout"],
+    files: ["docs/a.md"],
+    filesComplete: true,
+    changedLines: 500,
+    maxChangedLines: 200,
+    neverAuto: ["docs/**"],
+    peopleWaiting: ["maya"],
+  };
+  it("covers protected files, size and the person's own request", () => {
+    expect(gateDecision(base).reasons).toHaveLength(3);
+    expect(gateDecision({ ...base, approvedBy: ["maya"] }).pass).toBe(true);
+  });
+  it("doesn't cover failing CI or a flagged review", () => {
+    const failing = gateDecision({
+      ...base,
+      approvedBy: ["maya"],
+      checks: [{ name: "ready", conclusion: "FAILURE" }],
+    });
+    expect(failing.pass).toBe(false);
+    const flagged = gateDecision({
+      ...base,
+      approvedBy: ["maya"],
+      review: { verdict: "flag", findings: 1 },
+    });
+    expect(flagged.pass).toBe(false);
+  });
+});

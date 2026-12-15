@@ -9,7 +9,7 @@ import {
   type CommitStatus,
 } from "./gate-rules.ts";
 import { parseReviewMarker } from "./review-format.ts";
-import { peopleWaiting } from "./respond-rules.ts";
+import { approvalsAt, peopleWaiting } from "./respond-rules.ts";
 import { prConversation } from "./respond.ts";
 import { linkedIssue } from "./issue.ts";
 import {
@@ -174,6 +174,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
     )
     .at(-1) as { verdict: "clean" | "flag"; findings: number } | undefined;
   const review = localReview ?? reviewFromComments(repo, opts.pr, state.headRefOid, repoDir);
+  const talk = prConversation(repo, opts.pr, repoDir);
   const decision = gateDecision({
     isDraft: state.isDraft,
     checks: checksOf(state),
@@ -187,10 +188,8 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
       .reduce((sum, f) => sum + f.additions + f.deletions, 0),
     maxChangedLines: config.maxChangedLines,
     neverAuto: config.neverAuto,
-    peopleWaiting: (() => {
-      const talk = prConversation(repo, opts.pr, repoDir);
-      return peopleWaiting(talk.comments, talk.reviews, talk.reviewComments);
-    })(),
+    peopleWaiting: peopleWaiting(talk.comments, talk.reviews, talk.reviewComments),
+    approvedBy: approvalsAt(talk.reviews, state.headRefOid),
   });
 
   ensureLabel("needs-person", "d93f0b", "The factory gate wants a person to look", repoDir);

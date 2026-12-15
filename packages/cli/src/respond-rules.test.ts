@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { lastRespond, peopleWaiting, personRequests, respondMarker } from "./respond-rules.ts";
+import {
+  approvalsAt,
+  lastRespond,
+  peopleWaiting,
+  personRequests,
+  respondMarker,
+} from "./respond-rules.ts";
 
 const owner = { login: "maya", type: "User" };
 const stranger = { login: "rando", type: "User" };
@@ -83,5 +89,35 @@ describe("peopleWaiting", () => {
   });
   it("ignores people without write access", () => {
     expect(peopleWaiting([c(stranger, "NONE", "@lightsout x", "2026-01-02")], [], [])).toEqual([]);
+  });
+});
+
+describe("approvalsAt", () => {
+  const rv = (state: string, at: string, sha: string, user = owner) => ({
+    id: 1,
+    user,
+    author_association: "OWNER",
+    state,
+    body: "",
+    submitted_at: at,
+    commit_id: sha,
+  });
+  it("counts an approval only on the current commit, and only the latest review per person", () => {
+    expect(approvalsAt([rv("APPROVED", "2026-01-02", "abc")], "abc")).toEqual(["maya"]);
+    expect(approvalsAt([rv("APPROVED", "2026-01-02", "old")], "abc")).toEqual([]);
+    expect(
+      approvalsAt(
+        [rv("APPROVED", "2026-01-02", "abc"), rv("CHANGES_REQUESTED", "2026-01-03", "abc")],
+        "abc",
+      ),
+    ).toEqual([]);
+  });
+  it("ignores approvals from people without write access", () => {
+    expect(
+      approvalsAt(
+        [{ ...rv("APPROVED", "2026-01-02", "abc", stranger), author_association: "NONE" }],
+        "abc",
+      ),
+    ).toEqual([]);
   });
 });
