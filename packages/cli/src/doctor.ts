@@ -1,4 +1,5 @@
 // doctor: checks that a repo is ready for the factory, without spending any model usage.
+import { pinProblem, readPins, WORKFLOWS } from "./upgrade.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -154,6 +155,24 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
         if (!existsSync(dir))
           throw new Error("no .github/ISSUE_TEMPLATE: copy templates/issue-form.yml");
         return "present";
+      },
+      true,
+    ),
+  );
+  checks.push(
+    attempt(
+      "Workflow pins",
+      () => {
+        const found: string[] = [];
+        for (const name of WORKFLOWS) {
+          const path = join(cwd, ".github", "workflows", name);
+          if (!existsSync(path)) continue;
+          const pins = readPins(readFileSync(path, "utf8"));
+          const problem = pinProblem(pins);
+          if (problem) throw new Error(`${name}: ${problem}; run lightsout upgrade`);
+          if (pins.uses[0]) found.push(`${name} ${pins.uses[0].slice(0, 7)}`);
+        }
+        return found.join(", ") || "no lightsout workflows";
       },
       true,
     ),
