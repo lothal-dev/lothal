@@ -27,6 +27,7 @@ import {
   worktreePath,
   type AgentLimits,
   runUrl,
+  blockedCount,
 } from "./shared.ts";
 import {
   approvalProblem,
@@ -307,6 +308,7 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
       turns: builder.turns ?? null,
       agentError: builder.isError,
       model: model ?? null,
+      blocked: blockedCount(runDir),
       minutes: Number(summary.minutes.toFixed(1)),
       pr: prUrl ?? null,
       runDir,

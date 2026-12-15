@@ -15,6 +15,7 @@ import { isTestFile, parseFactoryYaml, type FactoryConfig } from "./config.ts";
 
 export const HOME = join(homedir(), ".lightsout");
 const HOOK = resolve(dirname(fileURLToPath(import.meta.url)), "../../../hooks/stop-ready.mjs");
+const GUARD = join(dirname(HOOK), "guard.mjs");
 
 /**
  * The Claude login the factory runs on. A token from `claude setup-token` (in LIGHTSOUT_CLAUDE_TOKEN or
@@ -281,7 +282,15 @@ export function runBuilder(
   ownSettings = true,
 ): ClaudeReply {
   const settings = {
-    hooks: { Stop: [{ hooks: [{ type: "command", command: `node "${HOOK}"`, timeout: 900 }] }] },
+    hooks: {
+      Stop: [{ hooks: [{ type: "command", command: `node "${HOOK}"`, timeout: 900 }] }],
+      PreToolUse: [
+        {
+          matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
+          hooks: [{ type: "command", command: `node "${GUARD}"`, timeout: 30 }],
+        },
+      ],
+    },
     permissions: {
       allow: [
         "Bash(pnpm:*)",
@@ -464,4 +473,10 @@ export function reportFailure(issue: number, step: string, error: unknown, cwd: 
   } catch {
     // Reporting is best effort.
   }
+}
+
+/** How many tool calls the guard hook blocked in a run. */
+export function blockedCount(runDir: string): number {
+  const path = join(runDir, "blocked.jsonl");
+  return existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean).length : 0;
 }
