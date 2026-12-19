@@ -39,6 +39,12 @@ export interface FactoryConfig {
   afterMerge: string[];
   /** The model for each step; unset means Claude Code's default for the account. */
   models: Models;
+  audit: {
+    /** Coarse kinds of change, each a list of path globs. A file matching none is "other". */
+    kinds: Record<string, string[]>;
+    /** Share of merges audited once a kind has earned auto-merge. */
+    sampleRate: number;
+  };
   /** Deploy preview for a PR: URL with {pr}, pages always captured, and a regex that maps a changed file to a page. */
   preview?: {
     url: string;
@@ -126,6 +132,7 @@ export function parseFactoryYaml(text: string): FactoryConfig {
   const build = section("build");
   const gate = section("gate");
   const preview = section("preview");
+  const audit = section("audit");
 
   const mode = read("gate", gate, "mode", "observe", '"observe" or "auto"', (v) =>
     ["observe", "auto"].includes(v as string),
@@ -214,7 +221,27 @@ export function parseFactoryYaml(text: string): FactoryConfig {
     ),
     afterMerge: read("gate", gate, "after_merge", [], "a list of workflow files", isList),
     models: {},
+    audit: {
+      kinds: {},
+      sampleRate: read(
+        "audit",
+        audit,
+        "sample_rate",
+        0.03,
+        "a share between 0 and 1, such as 0.03",
+        (v) => typeof v === "number" && v > 0 && v <= 1,
+      ),
+    },
   };
+  const kinds = audit.kinds;
+  if (kinds !== undefined && !isMap(kinds))
+    problems.push("audit.kinds: must be kinds of change, each with a list of paths");
+  else
+    for (const [name, paths] of Object.entries(kinds ?? {})) {
+      if (isList(paths)) config.audit.kinds[name] = paths as string[];
+      else
+        problems.push(`audit.kinds.${name}: must be a list of paths, got ${JSON.stringify(paths)}`);
+    }
   const models = section("models");
   for (const step of ["triage", "build", "review", "retry"] as const) {
     const value = read<string | undefined>(

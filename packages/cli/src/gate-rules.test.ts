@@ -215,6 +215,7 @@ preview:
       requiredChecks: [],
       requireReviews: ["coderabbit"],
       afterMerge: [],
+      audit: { kinds: {}, sampleRate: 0.03 },
       preview: {
         url: "https://deploy-preview-{pr}--fc-mono.netlify.app",
         pages: ["/"],
