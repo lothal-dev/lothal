@@ -1,0 +1,28 @@
+{
+  "note": "An example only: the repo, PR numbers and defects are made up. Copy it to evals/known-bugs.json in your own repo and list merged PRs whose defects you already know.",
+  "entries": [
+    {
+      "repo": "your-org/your-repo",
+      "pr": 101,
+      "sha": "0000000",
+      "defects": [
+        {
+          "id": "example-off-by-one",
+          "file": "src/pagination.ts",
+          "description": "Last page is skipped when the item count divides evenly by the page size"
+        }
+      ]
+    },
+    {
+      "repo": "your-org/your-repo",
+      "pr": 102,
+      "defects": [
+        {
+          "id": "example-missing-error",
+          "description": "Failed save shows a success message instead of the error"
+        }
+      ]
+    },
+    { "repo": "your-org/your-repo", "pr": 103, "defects": [], "clean": true }
+  ]
+}
