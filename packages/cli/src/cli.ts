@@ -12,6 +12,7 @@ import { syncLabels } from "./labels.ts";
 import { fixPr } from "./fix.ts";
 import { gatePr, reviewFromComments } from "./gate.ts";
 import { reviewPr } from "./review.ts";
+import { scoreReview } from "./review-score.ts";
 import { runLocal, type Opened } from "./run-local.ts";
 import { triageIssue } from "./triage.ts";
 import {
@@ -32,6 +33,8 @@ const USAGE = `Usage:
   lightsout run [options]      Build each open issue labelled "factory", then review, fix and gate its PR
   lightsout review --pr <n>    Review a PR with a separate, read-only agent
   --if-unreviewed          review: skip when this commit already has a lightsout review
+  lightsout score-review --set <file>  Review every PR of a known-bug set and score the reviewer
+  --model a,b              score-review: models to compare on the same PRs and prompt
   lightsout fix --pr <n>       Answer the latest review's findings on the PR's branch
   lightsout gate --pr <n>      Merge (auto mode) or label the PR "would-merge" / "needs-person"
   lightsout triage --issue <n> Check a new issue and ask the author for anything missing
@@ -75,6 +78,7 @@ const { positionals, values } = parseArgs({
     "repo-dir": { type: "string" },
     issue: { type: "string" },
     pr: { type: "string" },
+    set: { type: "string" },
     post: { type: "boolean", default: false },
     "build-only": { type: "boolean", default: false },
     "skip-ready": { type: "boolean", default: false },
@@ -147,7 +151,9 @@ if (
     "respond",
     "upgrade",
     "audit",
+    "score-review",
   ].includes(command ?? "") ||
+  (command === "score-review" && !values.set) ||
   (["review", "fix", "gate", "respond"].includes(command ?? "") && !values.pr) ||
   (command === "triage" && !values.issue)
 ) {
@@ -280,6 +286,15 @@ try {
     } else {
       review(options.pr!, values.post);
     }
+  } else if (command === "score-review") {
+    const models = (values.model ?? configModels().review ?? "").split(",").filter(Boolean);
+    const ok = scoreReview({
+      repoDir,
+      setPath: values.set!,
+      models: models.length > 0 ? models : [undefined],
+      maxBudgetUsd: options.maxBudgetUsd ?? 2,
+    });
+    if (!ok) process.exit(1);
   } else if (command === "gate") {
     gatePr({ repoDir, pr: options.pr! });
   } else {

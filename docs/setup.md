@@ -102,3 +102,7 @@ Each lightsout workflow is pinned to a kit commit, so a change to lightsout reac
 - **Without it**, it opens one issue, "lightsout update available", with the same list and the command to run.
 
 The PR touches `.github/`, so the gate never merges it: a person does.
+
+## 9. Scoring the reviewer
+
+To find out how often the reviewer catches real bugs, and whether a cheaper model would do, list merged PRs whose defects you already know in `evals/known-bugs.json` (see [the example](../evals/example-known-bugs.json); mark a PR with no defects `"clean": true`). `lightsout score-review --set evals/known-bugs.json --model <current>,<cheaper>` reviews every PR with each model, using the same prompt, without posting anything. It prints caught, missed and false alarms per model, and saves the result in the run records. Each review costs as much as a normal one, so run it in Actions on the project's own token: for example, a `workflow_dispatch` job that runs it the way the factory workflow runs `lightsout review`.

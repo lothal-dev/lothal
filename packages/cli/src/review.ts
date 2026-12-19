@@ -43,6 +43,17 @@ export interface ReviewOptions {
   post: boolean;
   maxBudgetUsd: number;
   model?: string;
+  /** Off when scoring: old PRs' previews are gone, and screenshots would change the prompt. */
+  preview?: boolean;
+}
+
+export interface ReviewResult {
+  verdict: "clean" | "flag";
+  findings: number;
+  review: Review;
+  /** False when the reply couldn't be read and the review is the stand-in that needs a person. */
+  readable: boolean;
+  costUsd?: number;
 }
 
 const SKILL = resolve(
@@ -78,7 +89,7 @@ function issueText(repo: string, issue: number, cwd: string): { text: string; sn
   return { text: body, snapshot: false };
 }
 
-export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; findings: number } {
+export function reviewPr(opts: ReviewOptions): ReviewResult {
   const cwd = resolve(opts.repoDir);
   const repo = repoName(cwd);
   const pr = JSON.parse(
@@ -107,7 +118,10 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
     // hooks in them, without asking: take them out of this throwaway copy before the session starts.
     for (const name of ["settings.json", "settings.local.json"])
       rmSync(join(worktree, ".claude", name), { force: true });
-    const preview = capturePreview(repo, pr.number, pr.headRefOid, worktree, runDir, cwd);
+    const preview =
+      opts.preview === false
+        ? "There is no deploy preview for this review, so the rendered page can't be checked."
+        : capturePreview(repo, pr.number, pr.headRefOid, worktree, runDir, cwd);
     const skill = readFileSync(SKILL, "utf8").replace(/^---[\s\S]*?---\n/, "");
     const prompt = [
       skill,
@@ -145,6 +159,7 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
     });
     // A reply that can't be read is still a review: one that sends the PR to a person.
     let review: Review;
+    let readable = true;
     try {
       if (reply.isError)
         throw new Error(`the session ended with an error: ${reply.result.slice(0, 300)}`);
@@ -153,6 +168,7 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
       log(`PR #${pr.number}: ${errorText(error)}`);
       writeFileSync(join(runDir, "reply.txt"), reply.result);
       review = unreadableReview(errorText(error));
+      readable = false;
     }
     writeFileSync(join(runDir, "review.json"), JSON.stringify(review, null, 2));
     const body = reviewComment(review, pr.headRefOid);
@@ -176,7 +192,13 @@ export function reviewPr(opts: ReviewOptions): { verdict: "clean" | "flag"; find
     log(
       `PR #${pr.number}: ${v}, ${review.findings.length} finding(s)${opts.post ? ", posted" : `. Comment saved: ${join(runDir, "comment.md")}`}`,
     );
-    return { verdict: v, findings: review.findings.length };
+    return {
+      verdict: v,
+      findings: review.findings.length,
+      review,
+      readable,
+      costUsd: reply.costUsd,
+    };
   } finally {
     removeWorktree(cwd, worktree);
   }
