@@ -6,6 +6,7 @@ import { doctor } from "./doctor.ts";
 import { init } from "./init.ts";
 import { respondPr } from "./respond.ts";
 import { upgrade } from "./upgrade.ts";
+import { proposeUpgrade } from "./upgrade-propose.ts";
 import { syncLabels } from "./labels.ts";
 import { fixPr } from "./fix.ts";
 import { gatePr, reviewFromComments } from "./gate.ts";
@@ -39,6 +40,7 @@ const USAGE = `Usage:
   --allow-prs              init: let GitHub Actions open pull requests on this repo
   lightsout respond --pr N     Make the changes people with write access asked for on a factory PR
   lightsout upgrade [--to REF]  Move this repo's workflows to the kit's latest pushed commit (or REF)
+  --propose                upgrade: then open or update a pull request (or an issue) for it
   lightsout labels             Create the factory's labels, or update their colours and descriptions
   --skip-ready             doctor: don't run install and ready
 
@@ -73,6 +75,7 @@ const { positionals, values } = parseArgs({
     "if-unreviewed": { type: "boolean", default: false },
     force: { type: "boolean", default: false },
     to: { type: "string" },
+    propose: { type: "boolean", default: false },
     "allow-prs": { type: "boolean", default: false },
     label: { type: "string" },
     "dry-run": { type: "boolean", default: false },
@@ -151,7 +154,11 @@ const options = {
 };
 
 const repoDir = values["repo-dir"] ?? process.cwd();
-if (command === "upgrade") process.exit(upgrade({ repoDir, to: values.to }) ? 0 : 1);
+if (command === "upgrade") {
+  const result = upgrade({ repoDir, to: values.to });
+  if (values.propose) proposeUpgrade(result, repoDir);
+  process.exit(result.problem && !values.propose ? 1 : 0);
+}
 if (command === "init")
   process.exit(init({ repoDir, force: values.force, allowPrs: values["allow-prs"] }) ? 0 : 1);
 if (command === "labels") {

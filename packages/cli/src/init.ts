@@ -113,6 +113,13 @@ export function init(opts: InitOptions): boolean {
     written,
     skipped,
   );
+  writeFile(
+    join(cwd, ".github", "workflows", "lightsout-upgrade.yml"),
+    pin(template("upgrade-workflow.yml")),
+    opts.force,
+    written,
+    skipped,
+  );
 
   for (const path of written) log(`wrote ${path.slice(cwd.length + 1)}`);
   for (const path of skipped)

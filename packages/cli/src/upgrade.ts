@@ -34,15 +34,26 @@ export function repin(text: string, sha: string): string {
   return text.replace(USES, `$1${sha}`).replace(REF, `$1${sha}`);
 }
 
-export const WORKFLOWS = ["factory.yml", "triage.yml"];
+export const WORKFLOWS = ["factory.yml", "triage.yml", "lightsout-upgrade.yml"];
 
-export function upgrade(opts: { repoDir: string; to?: string }): boolean {
+export interface UpgradeResult {
+  /** The commit the project was pinned to, when one was found. */
+  from?: string;
+  target: string;
+  /** One line per kit commit between the two pins, newest first. */
+  commits: string;
+  /** The workflow files that were rewritten (none when already up to date). */
+  files: string[];
+  /** Why nothing was written, when something is wrong. */
+  problem?: string;
+}
+
+export function upgrade(opts: { repoDir: string; to?: string }): UpgradeResult {
   const cwd = resolve(opts.repoDir);
   run("git", ["fetch", "-q", "origin"], KIT);
   const target = run("git", ["rev-parse", opts.to ?? "origin/main"], KIT);
   if (!run("git", ["branch", "-r", "--contains", target], KIT)) {
-    log(`${target.slice(0, 7)} isn't on GitHub, so a project can't pin it`);
-    return false;
+    return fail(`${target.slice(0, 7)} isn't on GitHub, so a project can't pin it`, target);
   }
   let from: string | undefined;
   const changes: [string, string][] = [];
@@ -53,8 +64,7 @@ export function upgrade(opts: { repoDir: string; to?: string }): boolean {
     const pins = readPins(text);
     const problem = pinProblem(pins);
     if (problem) {
-      log(`${name}: ${problem}. Fix it by hand first`);
-      return false;
+      return fail(`${name}: ${problem}. Fix it by hand first`, target);
     }
     if (pins.uses.length === 0) continue;
     from ??= pins.uses[0];
@@ -63,12 +73,11 @@ export function upgrade(opts: { repoDir: string; to?: string }): boolean {
     changes.push([path, next]);
   }
   if (changes.length === 0) {
-    log("no lightsout workflows found in .github/workflows");
-    return false;
+    return fail("no lightsout workflows found in .github/workflows", target);
   }
   if (from === target) {
     log(`already on ${target.slice(0, 7)}`);
-    return true;
+    return { from, target, commits: "", files: [] };
   }
   for (const [path, next] of changes) writeFileSync(path, next);
   const commits = from
@@ -77,5 +86,16 @@ export function upgrade(opts: { repoDir: string; to?: string }): boolean {
   log(`${from?.slice(0, 7) ?? "?"} -> ${target.slice(0, 7)} in ${changes.length} workflow(s)`);
   if (commits) process.stdout.write(`\nChanges since then:\n${commits}\n\n`);
   log("check the diff, run your ready check, then commit and push");
-  return true;
+  return { from, target, commits, files: changes.map(([path]) => path) };
+}
+
+function fail(problem: string, target: string): UpgradeResult {
+  log(problem);
+  return { target, commits: "", files: [], problem };
+}
+
+/** The kit's GitHub repo as owner/name, from its origin remote. */
+export function kitRepo(): string {
+  const url = run("git", ["remote", "get-url", "origin"], KIT);
+  return /github\.com[:/](.+?)(?:\.git)?$/.exec(url)?.[1] ?? "mbaljeetsingh/lightsout";
 }

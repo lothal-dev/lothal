@@ -1,0 +1,67 @@
+# The daily upgrade check as a reusable workflow: compares the project's pin with lightsout's latest
+# pushed commit. When it has moved, it opens one pull request that moves both pins (with a token
+# that may change workflow files), or one issue saying how to upgrade. It never uses Claude.
+name: lightsout-upgrade
+
+on:
+  workflow_call:
+    inputs:
+      lightsout-ref:
+        description: The lightsout commit the project pinned. Only needed if GitHub doesn't tell the workflow which commit that is
+        required: false
+        type: string
+        default: ""
+    secrets:
+      upgrade-token:
+        description: Optional. A token allowed to push workflow changes and open pull requests. Without it, an issue is opened instead
+        required: false
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # The Actions token can't push changes to .github/workflows, so the PR path needs its own token.
+      GH_TOKEN: ${{ secrets.upgrade-token || github.token }}
+      LIGHTSOUT_CAN_PUSH_WORKFLOWS: ${{ secrets.upgrade-token != '' }}
+    steps:
+      - name: Find the lightsout version the project pinned
+        id: kit
+        env:
+          PINNED: ${{ inputs.lightsout-ref || github.job_workflow_sha }}
+        run: |
+          if [ -z "$PINNED" ]; then
+            echo "::error::Can't tell which lightsout commit this project pinned. Pass it to the workflow as lightsout-ref."
+            exit 1
+          fi
+          echo "ref=$PINNED" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check out lightsout at the pinned version, with its history
+        # The code that runs is the pinned commit; the history is how it finds newer commits on main.
+        uses: actions/checkout@v7
+        with:
+          repository: mbaljeetsingh/lightsout
+          ref: ${{ steps.kit.outputs.ref }}
+          path: .lightsout-kit
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: .lightsout-kit/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .lightsout-kit/.nvmrc
+      - name: Install lightsout's own dependencies
+        working-directory: .lightsout-kit
+        run: pnpm install --prod --frozen-lockfile --ignore-scripts
+      - name: Let git push with the token, as lightsout
+        run: |
+          git config --global credential.https://github.com.helper ""
+          git config --global --add credential.https://github.com.helper "!gh auth git-credential"
+          git config --global user.name "lightsout[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo ".lightsout-kit/" >> .git/info/exclude
+      - name: Check for a newer lightsout and propose it
+        run: node .lightsout-kit/packages/cli/src/cli.ts upgrade --propose

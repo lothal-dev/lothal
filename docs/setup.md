@@ -89,3 +89,14 @@ Comments from people without write access are ignored. After 3 rounds the factor
 ## 7. Start a build
 
 Write an issue with the form, then add the `factory` label. To retry a failed issue, remove `factory-failed` and add `factory` again.
+
+## 8. Staying up to date
+
+Each lightsout workflow is pinned to a kit commit, so a change to lightsout reaches your gate only after someone here has seen it. `lightsout upgrade` moves every pin to the kit's latest pushed commit; check the diff, run `ready`, then commit.
+
+`init` also writes `lightsout-upgrade.yml`, which checks once a day (or when you run it by hand). When lightsout has moved on:
+
+- **With an `LIGHTSOUT_UPGRADE_TOKEN` secret**, it opens one pull request, `lightsout/upgrade`, that moves the pins and lists the kit's commits since the old ones. Later checks update that same PR. GitHub doesn't let the Actions token change workflow files, so this needs its own token: a fine-grained token for this repo with Contents, Pull requests and Workflows set to write. A PR opened with it also starts your CI, which one opened by the Actions token wouldn't.
+- **Without it**, it opens one issue, "lightsout update available", with the same list and the command to run.
+
+The PR touches `.github/`, so the gate never merges it: a person does.
