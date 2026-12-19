@@ -10,6 +10,10 @@ export interface Models {
   retry?: string;
 }
 
+/** The agent that builds: Claude Code, or GitHub Copilot CLI on the user's own Copilot plan. */
+export type BuildAgent = "claude-code" | "copilot";
+export const BUILD_AGENTS: BuildAgent[] = ["claude-code", "copilot"];
+
 export interface FactoryConfig {
   /**
    * "collaborators": when triage finds an issue from someone with write access ready, it adds the
@@ -20,6 +24,8 @@ export interface FactoryConfig {
   factoryWorkflow: string;
   install: string;
   ready: string;
+  /** build.agent. Review stays on Claude Code whichever builds. */
+  agent: BuildAgent;
   /** The label that approves a build. */
   label: string;
   maxChangedLines: number;
@@ -156,6 +162,9 @@ export function parseFactoryYaml(text: string): FactoryConfig {
   const config: FactoryConfig = {
     install: read("project", project, "install", "pnpm install", "a command", isText),
     ready: read("project", project, "ready", "pnpm ready", "a command", isText),
+    agent: read("build", build, "agent", "claude-code", '"claude-code" or "copilot"', (v) =>
+      BUILD_AGENTS.includes(v as BuildAgent),
+    ),
     label: read("intake", intake, "label", "factory", "a label name", isText),
     autoBuild: read("intake", intake, "auto_build", "off", '"off" or "collaborators"', (v) =>
       ["off", "collaborators"].includes(v as string),

@@ -201,6 +201,7 @@ preview:
     expect(parseFactoryYaml(yaml)).toEqual({
       install: "pnpm install",
       ready: "pnpm ready",
+      agent: "claude-code",
       label: "factory",
       autoBuild: "off",
       factoryWorkflow: "factory.yml",

@@ -205,11 +205,21 @@ export function agentEnv(
   extra: Record<string, string> = {},
   from: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
+  return {
+    ...withoutSecrets(from, CLAUDE_LOGIN),
+    ...claudeEnv(),
+    GIT_TERMINAL_PROMPT: "0",
+    ...extra,
+  };
+}
+
+/** Every variable except those that look like secrets, apart from the ones named in `keep`. */
+export function withoutSecrets(from: NodeJS.ProcessEnv, keep: string[] = []): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(from)) {
-    if (!SECRET_NAME.test(name) || CLAUDE_LOGIN.includes(name)) env[name] = value;
+    if (!SECRET_NAME.test(name) || keep.includes(name)) env[name] = value;
   }
-  return { ...env, ...claudeEnv(), GIT_TERMINAL_PROMPT: "0", ...extra };
+  return env;
 }
 
 /**
@@ -279,7 +289,7 @@ export function runClaude(opts: {
  * `ownSettings` is false when the checkout holds code nobody has reviewed yet (a PR's branch):
  * then the project's own Claude settings, and any hooks in them, are not loaded.
  */
-export function runBuilder(
+export function runClaudeBuilder(
   prompt: string,
   worktree: string,
   ready: string,

@@ -25,7 +25,7 @@ import {
   removeWorktree,
   repoName,
   run,
-  runBuilder,
+  runClaudeBuilder,
   shellPasses,
   stagedChanges,
   worktreePath,
@@ -160,7 +160,7 @@ export function respondPr(opts: RespondOptions): boolean {
     log(`PR #${pr.number}: answering ${requests.length} request(s), round ${round}`);
     const model = opts.model ?? config.models.build;
     // The checkout is the PR's code: don't load its Claude settings.
-    const result = runBuilder(
+    const result = runClaudeBuilder(
       respondPrompt(pr.body, requests),
       worktree,
       config.ready,
