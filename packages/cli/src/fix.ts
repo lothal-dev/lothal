@@ -16,7 +16,7 @@ import {
   repoName,
   repoRunsDir,
   run,
-  runBuilder,
+  runClaudeBuilder,
   shellPasses,
   stagedChanges,
   worktreePath,
@@ -146,7 +146,14 @@ export function fixPr(opts: FixOptions): boolean {
     if (!shellPasses(config.install, worktree)) throw new Error(`${config.install} failed`);
     log(`PR #${pr.number}: fixing ${items.length} finding(s)`);
     // The checkout is the PR's code, which nobody has reviewed: don't load its Claude settings.
-    const result = runBuilder(fixPrompt(spec, items), worktree, config.ready, runDir, opts, false);
+    const result = runClaudeBuilder(
+      fixPrompt(spec, items),
+      worktree,
+      config.ready,
+      runDir,
+      opts,
+      false,
+    );
     const readyOk = readyPasses(config.ready, worktree);
     const changes = stagedChanges(worktree);
     let pushed = false;

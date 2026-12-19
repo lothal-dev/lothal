@@ -77,3 +77,5 @@ jobs:
       lightsout-ref: <commit sha>
     secrets:
       claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # Only used when factory.yaml says build.agent: copilot.
+      copilot-token: ${{ secrets.COPILOT_GITHUB_TOKEN }}

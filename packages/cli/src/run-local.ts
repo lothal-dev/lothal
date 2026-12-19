@@ -3,7 +3,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { cleanup } from "./cleanup.ts";
-import { buildModel, protectedFiles } from "./config.ts";
+import { runBuilder } from "./builder.ts";
+import { buildModel, protectedFiles, type BuildAgent } from "./config.ts";
 import {
   comment,
   defaultBranch,
@@ -20,7 +21,6 @@ import {
   reportFailure,
   repoName,
   run,
-  runBuilder,
   setLabel,
   shellPasses,
   stagedChanges,
@@ -181,14 +181,20 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
 
     const config = readFactory(worktree);
     if (!shellPasses(config.install, worktree)) throw new Error(`${config.install} failed`);
-    const model = buildModel({
-      flag: opts.model,
-      labels: issue.labels,
-      retry: Boolean(issue.failedAt),
-      models: config.models,
-    });
+    const agent = config.agent;
+    // models.* and model: labels name Claude models, which Copilot doesn't know.
+    const model =
+      agent === "claude-code"
+        ? buildModel({
+            flag: opts.model,
+            labels: issue.labels,
+            retry: Boolean(issue.failedAt),
+            models: config.models,
+          })
+        : undefined;
+    if (agent === "copilot") log(`#${n}: building with GitHub Copilot CLI, on its default model`);
     if (model) log(`#${n}: building with ${model}`);
-    const builder = runBuilder(buildPrompt(issue), worktree, config.ready, runDir, {
+    const builder = runBuilder(agent, buildPrompt(issue), worktree, config.ready, runDir, {
       ...opts,
       model,
     });
@@ -219,7 +225,7 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
       return undefined;
     }
 
-    const readyOk = readyPasses(config.ready, worktree);
+    const readyOk = builder.readyOk ?? readyPasses(config.ready, worktree);
     const { files: changed, lines: changedLines } = stagedChanges(worktree);
     const touched = protectedFiles(changed, config.neverAuto);
     const summary = {
@@ -243,12 +249,12 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
         const kind = builder.isError ? failureKind(builder.result ?? "") : "other";
         if (kind === "usage" || kind === "transient") {
           // Not this issue's fault: pause it, and the next run (or the hourly sweep) tries again.
-          pauseIssue(n, noChangeReason(builder), repoDir);
-          throw new StopBacklog(noChangeReason(builder).split("\n")[0]!);
+          pauseIssue(n, noChangeReason(builder, agent), repoDir);
+          throw new StopBacklog(noChangeReason(builder, agent).split("\n")[0]!);
         }
-        reportFailure(n, "build", new Error(noChangeReason(builder)), repoDir);
+        reportFailure(n, "build", new Error(noChangeReason(builder, agent)), repoDir);
         // A rejected token fails every issue the same way: stop instead.
-        if (kind === "auth") throw new StopBacklog("Claude rejected the token");
+        if (kind === "auth") throw new StopBacklog(`${agentName(agent)} rejected the token`);
       }
     } else if (opts.dryRun) {
       log(`#${n}: dry run, nothing pushed. Review the worktree: ${worktree}`);
@@ -308,6 +314,7 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
       costUsd: builder.costUsd ?? null,
       turns: builder.turns ?? null,
       agentError: builder.isError,
+      agent,
       model: model ?? null,
       blocked: blockedCount(runDir),
       minutes: Number(summary.minutes.toFixed(1)),
@@ -523,16 +530,27 @@ function pauseIssue(n: number, reason: string, cwd: string): void {
   }
 }
 
+function agentName(agent: BuildAgent): string {
+  return agent === "copilot" ? "Copilot" : "Claude";
+}
+
 /** Why the builder produced nothing: the agent's own error when it failed, so a bad token is obvious. */
-export function noChangeReason(builder: { isError: boolean; result?: string }): string {
+export function noChangeReason(
+  builder: { isError: boolean; result?: string },
+  agent: BuildAgent = "claude-code",
+): string {
   if (!builder.isError) return "The builder made no changes.";
   const said = (builder.result ?? "").trim();
   const kind = failureKind(said);
+  const name = agentName(agent);
+  if (kind === "auth" && agent === "copilot") {
+    return `Copilot rejected the token: ${said}\nMake a fine-grained personal access token with the "Copilot Requests" permission and set it again as the COPILOT_GITHUB_TOKEN secret.`;
+  }
   if (kind === "auth") {
     return `Claude rejected the token: ${said}\nMake a new one with \`claude setup-token\` (signed in to the right account) and set it again as the CLAUDE_CODE_OAUTH_TOKEN secret, pasted as one line.`;
   }
-  if (kind === "usage") return `Claude's usage limit was reached: ${said}`;
-  if (kind === "transient") return `Claude or the network had a temporary problem: ${said}`;
+  if (kind === "usage") return `${name}'s usage limit was reached: ${said}`;
+  if (kind === "transient") return `${name} or the network had a temporary problem: ${said}`;
   return said
     ? `The builder stopped with an error: ${said}`
     : "The builder stopped with an error and made no changes.";

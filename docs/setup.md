@@ -15,7 +15,7 @@ It writes `factory.yaml`, the issue form and the workflows (it keeps any that ex
 
 ## 2. Add your Claude token
 
-Lightsout uses Claude Code, the only supported agent for now, with a Claude subscription token (Pro, Max, Team or Enterprise), billed to that plan's Claude Code usage. Claude Console API keys aren't wired into the workflow yet.
+Lightsout uses Claude Code (or [Copilot for building](#building-with-copilot-instead-of-claude)), with a Claude subscription token (Pro, Max, Team or Enterprise), billed to that plan's Claude Code usage. Claude Console API keys aren't wired into the workflow yet.
 
 Run this in a terminal where Claude Code is signed in to the account that should pay:
 
@@ -36,6 +36,21 @@ Then run the factory workflow with **mode: doctor** (Actions tab, then factory, 
 - **One token per person:** a subscription token belongs to whoever ran `claude setup-token`. Don't share it across an organisation's repos; Anthropic says to use a Claude Console API key for that, which lightsout doesn't support yet.
 - **Other people's or customers' repos:** they use their own subscription or API key, never yours. Anthropic doesn't allow routing other people's work through a Pro or Max login.
 - **Usage:** every run counts against the account's Claude Code limits. Pro has the smallest limits, so build one issue at a time at first. A run that hits the limit labels the issue `factory-failed` and says so.
+
+### Building with Copilot instead of Claude
+
+The builder can be GitHub Copilot CLI, on your own Copilot plan. Review stays on Claude Code, so you still need the Claude token above, and the reviewer is a different agent and session from the builder.
+
+1. In `factory.yaml`, set `agent: copilot` under `build:`.
+2. Make a fine-grained personal access token, owned by your personal account (Settings, Developer settings, Fine-grained tokens), with only the **Copilot Requests** permission and no repository access. Classic `ghp_` tokens don't work with Copilot CLI.
+3. `gh secret set COPILOT_GITHUB_TOKEN -R <owner>/<repo>` and paste it. The factory workflow installs Copilot CLI only when `factory.yaml` asks for it, and refuses to build without the secret.
+
+Copilot has no stop hook, so the runner runs `ready` after the session and sends Copilot back with the failure, up to `max_fix_rounds`, all inside `max_minutes`. Copilot uses its default model: `models.*` names Claude models. `max_cost_usd` doesn't apply, and the run record leaves the cost empty. Answering review findings and `@lightsout` comments still uses Claude Code.
+
+Not supported yet:
+
+- **Codex:** a ChatGPT login is what makes it cheap, but OpenAI says not to use it in CI on public repos, its `auth.json` has to be written back after every run, and two jobs can't share it. An API key works but is pay per use.
+- **Antigravity:** its terms allow headless use, but on a hosted runner only an API key or Google Cloud credentials work, not your subscription login.
 
 ## 3. Allow Actions to open pull requests
 

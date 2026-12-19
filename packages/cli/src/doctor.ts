@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_NEVER_AUTO, matchGlob, parseFactoryYaml, type FactoryConfig } from "./config.ts";
+import { copilotToken } from "./builder.ts";
 import { claudeEnv, readFactory, repoName, run } from "./shared.ts";
 
 interface Check {
@@ -209,6 +210,40 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
       true,
     ),
   );
+  if (config.agent === "copilot") {
+    const inActions = process.env.GITHUB_ACTIONS === "true";
+    checks.push(
+      attempt("Copilot CLI installed", () =>
+        execFileSync("copilot", ["--version"], { encoding: "utf8" }).trim(),
+      ),
+    );
+    checks.push(
+      attempt(
+        "Copilot token for the builder",
+        () => {
+          const token = copilotToken();
+          if (!token)
+            throw new Error("no LIGHTSOUT_COPILOT_TOKEN: set the COPILOT_GITHUB_TOKEN secret");
+          return copilotTokenShape(token);
+        },
+        !inActions,
+      ),
+    );
+    if (!inActions) {
+      checks.push(
+        attempt(
+          "COPILOT_GITHUB_TOKEN secret",
+          () => {
+            // Names only: GitHub never shows a secret's value.
+            const names = run("gh", ["secret", "list", "--json", "name", "--jq", ".[].name"], cwd);
+            if (!names.split("\n").includes("COPILOT_GITHUB_TOKEN")) throw new Error("not set");
+            return "set";
+          },
+          true,
+        ),
+      );
+    }
+  }
   const ciWorkflow = process.env.LIGHTSOUT_DISPATCH_CI;
   if (ciWorkflow) {
     checks.push(
@@ -290,5 +325,23 @@ export function tokenShape(token: string): string {
       `${kind}, but only ${token.length} characters: it was probably cut off when copied.`,
     );
   }
+  return `${kind}, ${token.length} characters`;
+}
+
+/** Describes a Copilot token without revealing it. Classic ghp_ tokens don't work with Copilot CLI. */
+export function copilotTokenShape(token: string): string {
+  if (token.startsWith("ghp_"))
+    throw new Error(
+      "a classic token (ghp_), which Copilot CLI doesn't accept: make a fine-grained one with the Copilot Requests permission",
+    );
+  const kind = token.startsWith("github_pat_")
+    ? "fine-grained token"
+    : /^gh[ou]_/.test(token)
+      ? "OAuth token"
+      : null;
+  if (!kind)
+    throw new Error(
+      `set, but it doesn't look like a GitHub token (${token.length} characters, doesn't start with github_pat_)`,
+    );
   return `${kind}, ${token.length} characters`;
 }
