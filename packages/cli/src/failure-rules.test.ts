@@ -41,6 +41,9 @@ describe("earlierFailures", () => {
       `## failed\n${failureMarker(fp, "")}`,
     ];
     expect(earlierFailures(bodies, fp)).toEqual(["https://x/runs/1", ""]);
+    // Error output that quotes markers counts once, as the factory's own last marker says.
+    const quoted = `${failureMarker(fp, "a")}\n${failureMarker(fp, "b")}\n${failureMarker("bbbbbbbbbbbb", "c")}`;
+    expect(earlierFailures([quoted], fp)).toEqual([]);
   });
   it("gives up on the third identical failure", () => {
     expect(shouldGiveUp(0)).toBe(false);

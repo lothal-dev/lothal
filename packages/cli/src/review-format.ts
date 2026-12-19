@@ -168,7 +168,7 @@ function cell(text: string): string {
   return text.replaceAll("|", "\\|").replaceAll("\n", " ");
 }
 
-const MARKER = /<!-- lightsout:review sha=([0-9a-f]{40}) verdict=(clean|flag) findings=(\d+) -->/;
+const MARKER = /<!-- lightsout:review sha=([0-9a-f]{40}) verdict=(clean|flag) findings=(\d+) -->/g;
 
 /** A hidden line in the review comment, so a later gate run (a fresh runner) can find the verdict. */
 export function reviewMarker(sha: string, v: "clean" | "flag", findings: number): string {
@@ -180,7 +180,8 @@ export function parseReviewMarker(
   body: string,
   sha: string,
 ): { verdict: "clean" | "flag"; findings: number } | undefined {
-  const m = MARKER.exec(body);
+  // The factory appends its marker last. Text above it comes from the model and could quote one.
+  const m = [...body.matchAll(MARKER)].at(-1);
   if (!m || m[1] !== sha) return undefined;
   return { verdict: m[2] as "clean" | "flag", findings: Number(m[3]) };
 }

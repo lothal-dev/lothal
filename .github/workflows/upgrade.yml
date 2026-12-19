@@ -21,9 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      # The Actions token can't push changes to .github/workflows, so the PR path needs its own token.
-      GH_TOKEN: ${{ secrets.upgrade-token || github.token }}
-      LIGHTSOUT_CAN_PUSH_WORKFLOWS: ${{ secrets.upgrade-token != '' }}
+      # Issues and reading lightsout use the Actions token. It can't push changes to
+      # .github/workflows, so only the push and the pull request use the upgrade token.
+      GH_TOKEN: ${{ github.token }}
+      LIGHTSOUT_UPGRADE_TOKEN: ${{ secrets.upgrade-token }}
     steps:
       - name: Find the lightsout version the project pinned
         id: kit

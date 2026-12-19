@@ -60,6 +60,8 @@ describe("copilot command line and environment", () => {
     expect(env.COPILOT_GITHUB_TOKEN).toBe("github_pat_x");
     expect(env.PATH).toBe("/usr/bin");
     expect(env.GIT_TERMINAL_PROMPT).toBe("0");
+    // No gh login to fall back on.
+    expect(env.GH_CONFIG_DIR).toMatch(/lightsout-gh-/);
     for (const name of [
       "GH_TOKEN",
       "GITHUB_TOKEN",

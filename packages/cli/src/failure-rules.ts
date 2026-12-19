@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 /** After this many identical failures on one issue, the factory stops and asks a person. */
 export const GIVE_UP_AFTER = 3;
 
-const MARKER = /<!-- lightsout-failure: ([0-9a-f]{12})(?: (\S+))? -->/;
+const MARKER = /<!-- lightsout-failure: ([0-9a-f]{12})(?: (\S+))? -->/g;
 
 /**
  * A short fingerprint of a failure. Numbers, hex ids, paths under temp folders and times change
@@ -29,10 +29,13 @@ export function failureMarker(fingerprint: string, runLink: string): string {
 
 /** Run links of earlier failures with this fingerprint, oldest first, from trusted comments. */
 export function earlierFailures(bodies: string[], fingerprint: string): string[] {
-  return bodies
-    .map((body) => MARKER.exec(body))
-    .filter((m) => m?.[1] === fingerprint)
-    .map((m) => m?.[2] ?? "");
+  return (
+    bodies
+      // Only the last marker: the factory appends it after error output that could quote one.
+      .map((body) => [...body.matchAll(MARKER)].at(-1))
+      .filter((m) => m?.[1] === fingerprint)
+      .map((m) => m?.[2] ?? "")
+  );
 }
 
 /** Whether this failure, added to the earlier ones, means the factory should stop retrying. */

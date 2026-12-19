@@ -49,6 +49,7 @@ export function scoreReview(opts: ScoreOptions): boolean {
           pr: entry.pr,
           post: false,
           preview: false,
+          scoring: true,
           maxBudgetUsd: opts.maxBudgetUsd,
           model,
         });

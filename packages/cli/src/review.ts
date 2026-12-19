@@ -45,6 +45,8 @@ export interface ReviewOptions {
   model?: string;
   /** Off when scoring: old PRs' previews are gone, and screenshots would change the prompt. */
   preview?: boolean;
+  /** A scoring run: recorded apart, so the gate and --if-unreviewed never take it as the PR's review. */
+  scoring?: boolean;
 }
 
 export interface ReviewResult {
@@ -177,7 +179,7 @@ export function reviewPr(opts: ReviewOptions): ReviewResult {
     if (opts.post)
       run("gh", ["pr", "comment", String(opts.pr), "--body-file", join(runDir, "comment.md")], cwd);
     record({
-      type: "review",
+      type: opts.scoring ? "review-score-run" : "review",
       model: opts.model ?? null,
       repo,
       pr: opts.pr,

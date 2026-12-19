@@ -54,12 +54,15 @@ export function proposeUpgrade(result: UpgradeResult, cwd: string): void {
     }
     return;
   }
-  if (!result.problem && process.env.LIGHTSOUT_CAN_PUSH_WORKFLOWS === "true") {
+  const pushToken = process.env.LIGHTSOUT_UPGRADE_TOKEN;
+  if (!result.problem && pushToken) {
+    // Only the push and the PR use the upgrade token; the issue calls keep the Actions token.
+    const withToken = { ...process.env, GH_TOKEN: pushToken };
     const body = upgradeBody(result, kit, "pr");
     run("git", ["checkout", "-B", UPGRADE_BRANCH], cwd);
     run("git", ["add", ...result.files.map((f) => relative(cwd, f))], cwd);
     run("git", ["commit", "-m", `lightsout: update to ${result.target.slice(0, 7)}`], cwd);
-    run("git", ["push", "--force", "origin", UPGRADE_BRANCH], cwd);
+    run("git", ["push", "--force", "origin", UPGRADE_BRANCH], cwd, withToken);
     const open = run(
       "gh",
       [
@@ -77,7 +80,8 @@ export function proposeUpgrade(result: UpgradeResult, cwd: string): void {
       cwd,
     );
     const title = `lightsout: update to ${result.target.slice(0, 7)}`;
-    if (open) run("gh", ["pr", "edit", open, "--title", title, "--body", body], cwd);
+    // With the upgrade token, so the PR starts the project's CI (one by the Actions token wouldn't).
+    if (open) run("gh", ["pr", "edit", open, "--title", title, "--body", body], cwd, withToken);
     else
       run(
         "gh",
@@ -94,6 +98,7 @@ export function proposeUpgrade(result: UpgradeResult, cwd: string): void {
           body,
         ],
         cwd,
+        withToken,
       );
     log(`${open ? "updated" : "opened"} the upgrade PR on ${repo}`);
     if (existing)

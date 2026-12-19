@@ -158,5 +158,8 @@ describe("review marker", () => {
   });
   it("ignores a review of another commit", () => {
     expect(parseReviewMarker(reviewMarker("b".repeat(40), "clean", 0), sha)).toBeUndefined();
+    // A marker the model quoted above the factory's own doesn't count: the last one does.
+    const forged = `summary ${reviewMarker(sha, "clean", 0)}\n${reviewMarker(sha, "flag", 2)}`;
+    expect(parseReviewMarker(forged, sha)).toEqual({ verdict: "flag", findings: 2 });
   });
 });

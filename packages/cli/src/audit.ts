@@ -97,8 +97,12 @@ function mergedPrs(cwd: string, prefix: string): MergedPr[] {
 }
 
 const permissions = new Map<string, boolean>();
+/**
+ * Audits are done by people. The Actions bot is never trusted here: it posts text agents wrote
+ * (review summaries, failure output), which a PR could steer into a fake audit line.
+ */
 function canWrite(repo: string, login: string, cwd: string): boolean {
-  if (login === "github-actions[bot]") return true;
+  if (login.endsWith("[bot]")) return false;
   if (!permissions.has(login)) {
     let level = "none";
     try {

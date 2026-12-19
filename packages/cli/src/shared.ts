@@ -84,12 +84,13 @@ function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-export function run(cmd: string, args: string[], cwd: string): string {
+export function run(cmd: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): string {
   const attempts = cmd === "gh" && isReadOnlyGh(args) ? 4 : 1;
   for (let attempt = 1; ; attempt++) {
     try {
       return execFileSync(cmd, args, {
         cwd,
+        env,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
         maxBuffer: 50 * 1024 * 1024,

@@ -1,7 +1,8 @@
 // The builder agent, chosen by build.agent in factory.yaml. Claude Code checks `ready` itself
 // with a Stop hook; GitHub Copilot CLI has none, so the runner checks and sends it back.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BuildAgent } from "./config.ts";
 import {
@@ -48,7 +49,15 @@ export function copilotEnv(
 ): NodeJS.ProcessEnv {
   const env = withoutSecrets(from, ["COPILOT_GITHUB_TOKEN"]);
   if (token) env.COPILOT_GITHUB_TOKEN = token;
-  return { ...env, GIT_TERMINAL_PROMPT: "0" };
+  // Copilot CLI can fall back to the gh CLI's stored login (on a laptop, the user's own). An empty
+  // gh config folder leaves it nothing to find, so its only credential is the Copilot token.
+  return { ...env, GH_CONFIG_DIR: emptyGhConfig(), GIT_TERMINAL_PROMPT: "0" };
+}
+
+let ghConfig: string | undefined;
+function emptyGhConfig(): string {
+  ghConfig ??= mkdtempSync(join(tmpdir(), "lightsout-gh-"));
+  return ghConfig;
 }
 
 /** Tools the Copilot session may not use. It also has no GitHub token to push with. */
