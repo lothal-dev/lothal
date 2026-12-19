@@ -16,3 +16,26 @@ Return JSON only:
   "changes": ["one short line per change, for the comment"]
 }
 ```
+
+## When the reply asks for a split
+
+If triage said the issue is too big and a reply asks to split it ("split it", "make subtasks"), or hands the choice to you ("use good defaults", "do what you suggested"), don't rewrite the body. Return the smaller issues instead, in the order to build them:
+
+```json
+{
+  "body": null,
+  "changes": [],
+  "split_into": [
+    {
+      "title": "short title",
+      "body": "the whole issue body, in the same sections as the original issue",
+      "after": []
+    }
+  ]
+}
+```
+
+- Each one is a change a reviewer can read in one sitting, with its own checkable "Done when" lines and a "Not in scope" line naming the parts that belong to the other issues. Together they cover everything the original asked for, and nothing more.
+- `after` lists the numbers (1 for the first in the list) of earlier issues this one needs merged first. Leave it empty when it can be built on its own.
+- At most 8 issues. If it would take more, split it into fewer, larger ones and say so in `changes`.
+- Leave `split_into` out, or empty, when nobody asked for a split.

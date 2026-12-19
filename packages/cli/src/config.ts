@@ -20,6 +20,11 @@ export interface FactoryConfig {
    * approval label and starts the factory. "off": a person adds the label.
    */
   autoBuild: "off" | "collaborators";
+  /**
+   * "collaborators": when triage finds an issue from someone with write access too big, it splits
+   * it into sub-issues itself. "off": it splits only when someone who can push replies "split it".
+   */
+  autoSplit: "off" | "collaborators";
   /** The project's factory workflow file, started by triage when auto_build is on. */
   factoryWorkflow: string;
   install: string;
@@ -167,6 +172,9 @@ export function parseFactoryYaml(text: string): FactoryConfig {
     ),
     label: read("intake", intake, "label", "factory", "a label name", isText),
     autoBuild: read("intake", intake, "auto_build", "off", '"off" or "collaborators"', (v) =>
+      ["off", "collaborators"].includes(v as string),
+    ) as "off" | "collaborators",
+    autoSplit: read("intake", intake, "auto_split", "off", '"off" or "collaborators"', (v) =>
       ["off", "collaborators"].includes(v as string),
     ) as "off" | "collaborators",
     factoryWorkflow: read(

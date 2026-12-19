@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { extractJson } from "./review-format.ts";
 import { specText } from "./issue.ts";
+import { createParts } from "./split.ts";
+import { type Part, parseParts, splitComment } from "./split-rules.ts";
 import {
+  CAN_PUSH,
   formCheck,
   type IssueComment,
   keepOriginal,
@@ -40,6 +43,10 @@ export interface TriageOptions {
   formOnly?: boolean;
   /** Started by a reply on the issue: apply what people who can push answered, then triage. */
   fromReply?: boolean;
+  /** A part of a split: never split again. */
+  isPart?: boolean;
+  /** For a part: the person whose reply (or issue, under auto_split) asked for the split. */
+  requestedBy?: string;
 }
 
 /** Reads the model's reply. Anything it left out counts as "not ready", never as ready. */
@@ -66,35 +73,17 @@ export function parseTriage(text: string): Triage {
 
 const TOOLS = ["--disallowedTools", "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"];
 
-/**
- * A reply from someone who can push, on an issue triage found not ready: the model rewrites the
- * body to say what the reply decided, since the build reads only the body. Returns the changes
- * made, or none when the replies don't change the issue (or there are none to read).
- */
-function applyReplies(
+type IssueText = { number: number; title: string; body: string };
+
+/** Asks the model to apply replies to the issue: a new body, or the parts of a split. */
+function askRewrite(
   repo: string,
-  issue: { number: number; title: string; body: string },
+  issue: IssueText,
+  triageText: string,
+  replies: { from: string; body: string }[],
   opts: TriageOptions,
   cwd: string,
-): { body: string; changes: string[]; costUsd?: number } {
-  const comments = JSON.parse(
-    run(
-      "gh",
-      ["api", `repos/${repo}/issues/${issue.number}/comments`, "--paginate", "--slurp"],
-      cwd,
-    ),
-  ).flat() as (IssueComment & { updated_at: string })[];
-  const mine = comments
-    .filter((c) => c.user?.type === "Bot" && c.body.includes(TRIAGE_MARKER))
-    .at(-1);
-  if (!mine) return { body: issue.body, changes: [] };
-  const replies = peopleReplies(comments, mine.updated_at);
-  if (replies.length === 0) {
-    log(
-      `#${issue.number}: no reply from someone who can push since the last triage, nothing to apply`,
-    );
-    return { body: issue.body, changes: [] };
-  }
+): { raw: Record<string, unknown>; costUsd?: number } {
   const prompt = [
     readFileSync(REWRITE, "utf8"),
     "## The issue",
@@ -105,10 +94,10 @@ function applyReplies(
     "</issue>",
     "## What triage said",
     "<triage>",
-    mine.body,
+    triageText,
     "</triage>",
     "## Replies",
-    ...replies.map((r) => `<reply from="${r.user?.login ?? "someone"}">\n${r.body}\n</reply>`),
+    ...replies.map((r) => `<reply from="${r.from}">\n${r.body}\n</reply>`),
     "Reply with the JSON object only.",
   ].join("\n\n");
   const args = [...TOOLS, "--max-budget-usd", String(opts.maxBudgetUsd)];
@@ -122,14 +111,61 @@ function applyReplies(
   });
   if (reply.isError)
     throw new Error(`The triage session ended with an error: ${reply.result.slice(0, 300)}`);
-  const raw = extractJson(reply.result);
+  return { raw: extractJson(reply.result), costUsd: reply.costUsd };
+}
+
+interface Applied {
+  body: string;
+  changes: string[];
+  /** The parts of a split the reply asked for, and who asked. */
+  parts: Part[];
+  by?: string;
+  costUsd?: number;
+}
+
+/**
+ * A reply from someone who can push, on an issue triage found not ready: the model rewrites the
+ * body to say what the reply decided, since the build reads only the body, or returns the parts
+ * when the reply asks for a split. Nothing changes when the replies don't decide anything.
+ */
+function applyReplies(repo: string, issue: IssueText, opts: TriageOptions, cwd: string): Applied {
+  const none: Applied = { body: issue.body, changes: [], parts: [] };
+  const comments = JSON.parse(
+    run(
+      "gh",
+      ["api", `repos/${repo}/issues/${issue.number}/comments`, "--paginate", "--slurp"],
+      cwd,
+    ),
+  ).flat() as (IssueComment & { updated_at: string })[];
+  const mine = comments
+    .filter((c) => c.user?.type === "Bot" && c.body.includes(TRIAGE_MARKER))
+    .at(-1);
+  if (!mine) return none;
+  const replies = peopleReplies(comments, mine.updated_at);
+  if (replies.length === 0) {
+    log(
+      `#${issue.number}: no reply from someone who can push since the last triage, nothing to apply`,
+    );
+    return none;
+  }
+  const { raw, costUsd } = askRewrite(
+    repo,
+    issue,
+    mine.body,
+    replies.map((r) => ({ from: r.user?.login ?? "someone", body: r.body })),
+    opts,
+    cwd,
+  );
+  const by = replies.at(-1)?.user?.login;
+  const parts = opts.isPart ? [] : parseParts(raw.split_into);
+  if (parts.length > 0) return { ...none, parts, by, costUsd };
   if (
     typeof raw.body !== "string" ||
     !raw.body.trim() ||
     raw.body.trim() === specText(issue.body).trim()
   ) {
     log(`#${issue.number}: the replies don't change the issue`);
-    return { body: issue.body, changes: [], costUsd: reply.costUsd };
+    return { ...none, costUsd };
   }
   const body = keepOriginal(raw.body, issue.body);
   run("gh", ["issue", "edit", String(issue.number), "--body", body], cwd);
@@ -140,10 +176,62 @@ function applyReplies(
     `#${issue.number}: updated the issue from ${replies.length} repl${replies.length === 1 ? "y" : "ies"}`,
   );
   return {
+    ...none,
     body,
     changes: changes.length ? changes : ["Rewrote the issue from the reply."],
-    costUsd: reply.costUsd,
+    costUsd,
   };
+}
+
+/**
+ * Creates the parts as sub-issues, says so on the original (which no longer needs info and isn't
+ * built itself), then triages each part. A part built later counts the approval of the person
+ * who asked for the split, or of the original's author under auto_split.
+ */
+function split(
+  repo: string,
+  issue: IssueText,
+  parts: Part[],
+  by: string,
+  opts: TriageOptions,
+  cwd: string,
+): void {
+  const made = createParts(repo, issue.number, parts, by, cwd);
+  upsertComment(
+    repo,
+    issue.number,
+    `${TRIAGE_MARKER}\n## lightsout triage\n\n${splitComment(issue.number, made)}`,
+    cwd,
+  );
+  setLabel("issue", issue.number, "needs-info", false, cwd);
+  setLabel("issue", issue.number, "triaged", false, cwd);
+  record({ type: "triage-split", repo, issue: issue.number, parts: made.map((m) => m.number), by });
+  for (const m of made) {
+    try {
+      triageIssue({ ...opts, issue: m.number, fromReply: false, isPart: true, requestedBy: by });
+    } catch (error) {
+      log(`#${m.number}: triage failed: ${errorText(error).split("\n")[0]}`);
+    }
+  }
+}
+
+/** Under auto_split, the author of an issue triage found too big, if they can push. */
+function autoSplitBy(repo: string, n: number, cwd: string): string | undefined {
+  let config;
+  try {
+    config = readFactory(cwd);
+  } catch {
+    return undefined;
+  }
+  if (config.autoSplit !== "collaborators") return undefined;
+  const info = JSON.parse(
+    run(
+      "gh",
+      ["api", `repos/${repo}/issues/${n}`, "--jq", "{a: .author_association, u: .user.login}"],
+      cwd,
+    ),
+  ) as { a: string; u: string };
+  return CAN_PUSH.includes(info.a) ? info.u : undefined;
 }
 
 /** Posts the triage comment, or updates the earlier one so the issue doesn't fill with comments. */
@@ -203,6 +291,10 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
   let replyCost: number | undefined;
   if (opts.fromReply && !opts.formOnly) {
     const applied = applyReplies(repo, issue, opts, cwd);
+    if (applied.parts.length > 0 && applied.by) {
+      split(repo, issue, applied.parts, applied.by, opts, cwd);
+      return { ready: false };
+    }
     issue.body = applied.body;
     changes = applied.changes;
     replyCost = applied.costUsd;
@@ -257,9 +349,30 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
       throw new Error(`The triage session ended with an error: ${reply.result.slice(0, 300)}`);
     triage = parseTriage(reply.result);
   }
+  // Too big, and auto_split trusts the author: split it now rather than asking.
+  if (triage && !triage.ready && triage.size === "split" && !opts.isPart && !opts.formOnly) {
+    const by = autoSplitBy(repo, issue.number, cwd);
+    if (by) {
+      const suggested = triageComment({ form, triage });
+      const asked = askRewrite(
+        repo,
+        issue,
+        suggested,
+        [{ from: "auto_split", body: "Split it into the smaller issues triage suggested." }],
+        opts,
+        cwd,
+      );
+      const parts = parseParts(asked.raw.split_into);
+      if (parts.length > 0) {
+        split(repo, issue, parts, by, opts, cwd);
+        return { ready: false };
+      }
+      log(`#${issue.number}: auto_split found no usable parts, asking instead`);
+    }
+  }
   // Without the model step, a clean form is as far as triage can vouch.
   const ready = form.ok && (opts.formOnly ? true : Boolean(triage?.ready));
-  const autoEligible = ready && canAutoBuild(repo, issue.number, cwd);
+  const autoEligible = ready && canAutoBuild(repo, issue.number, cwd, opts.requestedBy);
   upsertComment(
     repo,
     issue.number,
@@ -292,7 +405,7 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
  * workflows, so this starts the factory workflow itself, for the whole backlog (GitHub keeps only
  * one waiting run, so the one that runs must pick up every approved issue).
  */
-function canAutoBuild(repo: string, n: number, cwd: string): boolean {
+function canAutoBuild(repo: string, n: number, cwd: string, requestedBy?: string): boolean {
   let config;
   try {
     config = readFactory(cwd);
@@ -307,7 +420,8 @@ function canAutoBuild(repo: string, n: number, cwd: string): boolean {
       cwd,
     ),
   ) as { a: string; l: string[] };
-  if (!["OWNER", "MEMBER", "COLLABORATOR"].includes(info.a)) {
+  // A part of a split is the bot's issue; the person who asked for the split was checked already.
+  if (!requestedBy && !CAN_PUSH.includes(info.a)) {
     log(`#${n}: ready, but its author can't push, so a person adds ${config.label}`);
     return false;
   }

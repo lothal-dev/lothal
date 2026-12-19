@@ -89,6 +89,8 @@ export function triageComment(result: {
         "### Too big for one change. Suggested split",
         "",
         ...t.split_into.map((s) => `- ${s}`),
+        "",
+        'Reply "split it" (if you can push to this repository) and triage creates these as sub-issues, built in order.',
       );
     }
     if (t.duplicate_of) lines.push("", `Looks like a duplicate of #${t.duplicate_of}.`);

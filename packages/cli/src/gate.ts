@@ -10,6 +10,7 @@ import {
   type CommitStatus,
 } from "./gate-rules.ts";
 import { parseReviewMarker } from "./review-format.ts";
+import { parseSplitMarker } from "./split-rules.ts";
 import { approvalsAt, peopleWaiting } from "./respond-rules.ts";
 import { prConversation } from "./respond.ts";
 import { linkedIssue } from "./issue.ts";
@@ -238,6 +239,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
       } catch {
         // Already closed, or the token can't: the merge itself stands.
       }
+      closeSplitParent(repo, issue, repoDir);
     }
     const notes = startAfterMerge(config.afterMerge, state.baseRefName, repoDir);
     comment(
@@ -371,6 +373,46 @@ export function reviewFromComments(
  * X on a PR that was checked. So remove those runs first (see botRunAction). Best effort: a run
  * that can't be removed doesn't stop the merge.
  */
+/**
+ * A part of a split closes its original once every part is closed. Only issues triage split carry
+ * the hidden line naming their parent, so a person's own sub-issues are left alone.
+ */
+function closeSplitParent(repo: string, issue: number, cwd: string): void {
+  try {
+    const body = run("gh", ["api", `repos/${repo}/issues/${issue}`, "--jq", '.body // ""'], cwd);
+    const parent = parseSplitMarker(body)?.parent;
+    if (!parent) return;
+    const left = run(
+      "gh",
+      [
+        "api",
+        `repos/${repo}/issues/${parent}/sub_issues`,
+        "--paginate",
+        "--jq",
+        '.[] | select(.state == "open") | .number',
+      ],
+      cwd,
+    );
+    if (left.trim()) return;
+    run(
+      "gh",
+      [
+        "issue",
+        "close",
+        String(parent),
+        "--reason",
+        "completed",
+        "--comment",
+        "Every part of the split is done.",
+      ],
+      cwd,
+    );
+    log(`#${parent}: closed, every part of the split is done`);
+  } catch (error) {
+    log(`couldn't check the split this issue came from: ${errorText(error).split("\n")[0]}`);
+  }
+}
+
 function cancelBotPrRuns(repo: string, sha: string, cwd: string): void {
   let runs: { id: string; status: string; conclusion: string | null }[] = [];
   try {

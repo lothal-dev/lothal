@@ -204,6 +204,7 @@ preview:
       agent: "claude-code",
       label: "factory",
       autoBuild: "off",
+      autoSplit: "off",
       factoryWorkflow: "factory.yml",
       maxChangedLines: 300,
       maxFixRounds: undefined,

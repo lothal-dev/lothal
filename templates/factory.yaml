@@ -12,6 +12,10 @@ intake:
   # label above and starts the factory. "off": a person adds the label. Issues from anyone else
   # always wait for a person.
   auto_build: off
+  # "collaborators": when triage finds an issue from someone with write access too big, it splits it
+  # into sub-issues in build order and triages each. "off": it splits only when someone who can
+  # push replies "split it" on the issue.
+  auto_split: off
   # Where issues live. Only "github" is supported for now. Teams on Linear or Jira can sync issues
   # into GitHub Issues with those tools' own GitHub integration; a direct adapter comes later if customers need it.
   tracker: github

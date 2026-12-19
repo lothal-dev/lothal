@@ -29,6 +29,7 @@ import {
   runUrl,
   blockedCount,
 } from "./shared.ts";
+import { parseSplitMarker } from "./split-rules.ts";
 import { blockedReason } from "./blockers.ts";
 import {
   approvalProblem,
@@ -120,13 +121,24 @@ function fetchIssue(repo: string, n: number, label: string, cwd: string): IssueD
   };
 }
 
-/** For a label the Actions bot added under auto_build, the person whose rights count: the author. */
+const isBot = (login: string | undefined) =>
+  login === "github-actions" || login === "github-actions[bot]" || login === "app/github-actions";
+
+/**
+ * For a label the Actions bot added under auto_build, the person whose rights count: the author,
+ * or for a part of a split (an issue the bot wrote) the person who asked for the split.
+ */
 export function autoApprover(
-  issue: Pick<IssueData, "labelledBy" | "author" | "labels">,
+  issue: Pick<IssueData, "labelledBy" | "author" | "labels"> & { body?: string },
   autoBuild: "off" | "collaborators",
 ): string | undefined {
-  const bot = issue.labelledBy === "github-actions" || issue.labelledBy === "github-actions[bot]";
-  if (!bot || autoBuild !== "collaborators" || !issue.labels.includes("triaged")) return undefined;
+  if (
+    !isBot(issue.labelledBy) ||
+    autoBuild !== "collaborators" ||
+    !issue.labels.includes("triaged")
+  )
+    return undefined;
+  if (isBot(issue.author)) return parseSplitMarker(issue.body)?.by;
   return issue.author;
 }
 

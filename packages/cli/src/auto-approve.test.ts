@@ -14,3 +14,20 @@ describe("autoApprover", () => {
     expect(autoApprover({ ...issue, labelledBy: "maya" }, "collaborators")).toBeUndefined();
   });
 });
+
+describe("autoApprover for a part of a split", () => {
+  const part = {
+    labelledBy: "github-actions",
+    author: "github-actions",
+    labels: ["factory", "triaged"],
+    body: "### Done when\n\n- x\n\n<!-- lightsout:split parent=29 by=maya -->",
+  };
+  it("counts the person who asked for the split", () => {
+    expect(autoApprover(part, "collaborators")).toBe("maya");
+  });
+  it("counts nobody for a bot issue without the split line", () => {
+    expect(
+      autoApprover({ ...part, body: "### Done when\n\n- x" }, "collaborators"),
+    ).toBeUndefined();
+  });
+});
