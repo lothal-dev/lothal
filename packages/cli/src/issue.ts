@@ -1,8 +1,17 @@
 // Pure helpers for the local runner. No I/O here, so they are easy to test.
 
+/** Marks the person's own text that triage kept, folded, after rewriting an issue from a reply. */
+export const ORIGINAL_MARKER = "<!-- lightsout:original -->";
+
+/** The issue body without the kept original text: that text is history, not the spec. */
+export function specText(body: string): string {
+  const at = (body ?? "").indexOf(ORIGINAL_MARKER);
+  return at >= 0 ? body.slice(0, at).trimEnd() : (body ?? "");
+}
+
 /** The "Done when" lines from an issue written with the factory issue form. */
 export function parseDoneWhen(body: string): string[] {
-  const match = /^#{2,4}\s*Done when\s*$([\s\S]*?)(?=^#{2,4}\s|(?![\s\S]))/im.exec(body ?? "");
+  const match = /^#{2,4}\s*Done when\s*$([\s\S]*?)(?=^#{2,4}\s|(?![\s\S]))/im.exec(specText(body));
   if (!match) return [];
   return match[1]
     .split("\n")
@@ -98,7 +107,7 @@ export function buildPrompt(issue: IssueSnapshot): string {
     "<issue>",
     `# ${issue.title}`,
     "",
-    issue.body,
+    specText(issue.body),
     "</issue>",
   ].join("\n");
 }

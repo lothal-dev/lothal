@@ -38,6 +38,7 @@ const USAGE = `Usage:
   lightsout fix --pr <n>       Answer the latest review's findings on the PR's branch
   lightsout gate --pr <n>      Merge (auto mode) or label the PR "would-merge" / "needs-person"
   lightsout triage --issue <n> Check a new issue and ask the author for anything missing
+                [--from-reply]  first apply replies from people who can push to the issue body
   lightsout doctor             Check this repo is ready for the factory (no model usage)
   lightsout init               Set up this repo: factory.yaml, issue form, workflows, labels; then doctor
   --force                  init: replace files that already exist
@@ -86,6 +87,7 @@ const { positionals, values } = parseArgs({
     force: { type: "boolean", default: false },
     to: { type: "string" },
     propose: { type: "boolean", default: false },
+    "from-reply": { type: "boolean", default: false },
     miss: { type: "string" },
     reason: { type: "string" },
     summary: { type: "boolean", default: false },
@@ -271,6 +273,7 @@ try {
       formOnly: !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN && process.env.LIGHTSOUT_REQUIRE_TOKEN === "1",
       maxBudgetUsd: options.maxBudgetUsd ?? 1,
       model: values.model ?? configModels().triage,
+      fromReply: values["from-reply"],
     });
   } else if (command === "review") {
     const head = run(

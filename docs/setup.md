@@ -109,7 +109,7 @@ Comments from people without write access are ignored. After 3 rounds the factor
 
 ## 6. When builds start
 
-- **On events, right away.** Opening or editing an issue starts triage. Adding `factory` starts a build. A comment or review on a factory PR starts an answer.
+- **On events, right away.** Opening or editing an issue starts triage. So does a reply on a `needs-info` issue from someone who can push: triage rewrites the issue body from the reply (the build reads only the body), keeps the original text folded at the end, lists what it changed, and checks it again. "Use good defaults" lets it take its own suggestions. Replies from anyone else start nothing. Projects set up before this need the `issue_comment` trigger from `templates/triage-workflow.yml` in their `triage.yml`. Adding `factory` starts a build. A comment or review on a factory PR starts an answer.
 - **Automatic approval (optional):** with `intake.auto_build: collaborators`, triage adds `factory` itself when it finds an issue from someone with write access ready, and starts the build. Issues from anyone else always wait for a person, because a public repo lets anyone open issues and builds spend your subscription.
 - **A scheduled sweep (optional):** uncomment `schedule` in `factory.yml` to run hourly and pick up approved issues a run missed. A sweep with nothing to do takes about half a minute of Actions time, which is free on public repos.
 

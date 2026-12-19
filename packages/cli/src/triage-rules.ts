@@ -1,5 +1,5 @@
 // The free, deterministic part of triage: no model needed to see a missing section.
-import { parseDoneWhen } from "./issue.ts";
+import { ORIGINAL_MARKER, parseDoneWhen } from "./issue.ts";
 
 const VAGUE =
   /\b(works?( well| properly| correctly)?|looks? (good|nice|right)|is fast|user[- ]friendly|as expected|etc\.?)\s*\.?$/i;
@@ -48,6 +48,8 @@ export function triageComment(result: {
   triage?: Triage;
   /** True when auto_build will approve it: the factory starts without a person. */
   autoBuild?: boolean;
+  /** What triage changed in the issue from a reply. */
+  changes?: string[];
 }): string {
   const lines = [TRIAGE_MARKER, "## lightsout triage", ""];
   if (!result.form.ok) {
@@ -91,6 +93,63 @@ export function triageComment(result: {
     }
     if (t.duplicate_of) lines.push("", `Looks like a duplicate of #${t.duplicate_of}.`);
   }
-  lines.push("", "<sub>Edit the issue and triage runs again. Triage never starts a build.</sub>");
+  if (result.changes?.length)
+    lines.push(
+      "",
+      "### Updated the issue from your reply",
+      "",
+      ...result.changes.map((c) => `- ${c}`),
+      "",
+      'The text before the change is under "Original text" at the end of the issue.',
+    );
+  lines.push(
+    "",
+    "<sub>Edit the issue, or reply here if you can push to this repository, and triage runs again. Triage never starts a build.</sub>",
+  );
   return lines.join("\n");
+}
+
+/** Who may answer triage in a reply: people who can push, as the rest of the factory trusts. */
+export const CAN_PUSH = ["OWNER", "MEMBER", "COLLABORATOR"];
+
+export interface IssueComment {
+  body: string;
+  created_at: string;
+  author_association: string;
+  user: { login: string; type: string } | null;
+}
+
+/**
+ * Replies that answer triage: from people who can push, never a bot, posted after triage last
+ * wrote its comment. Anyone else's reply is for a person to read, not a change to the issue.
+ */
+export function peopleReplies(comments: IssueComment[], since: string): IssueComment[] {
+  return comments.filter(
+    (c) =>
+      c.created_at > since &&
+      c.user?.type !== "Bot" &&
+      CAN_PUSH.includes(c.author_association) &&
+      !c.body.includes(TRIAGE_MARKER),
+  );
+}
+
+/**
+ * The rewritten body, with the person's own text kept below it, folded. After a second rewrite
+ * the very first text is the one kept, so the person's words are never lost.
+ */
+export function keepOriginal(newBody: string, oldBody: string): string {
+  const at = oldBody.indexOf(ORIGINAL_MARKER);
+  const original =
+    at >= 0
+      ? oldBody.slice(at)
+      : [
+          ORIGINAL_MARKER,
+          "<details><summary>Original text</summary>",
+          "",
+          oldBody,
+          "",
+          "</details>",
+        ].join("\n");
+  const cut = newBody.indexOf(ORIGINAL_MARKER);
+  return `${(cut >= 0 ? newBody.slice(0, cut) : newBody).trimEnd()}\n\n${original}`;
 }

@@ -3,7 +3,16 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { extractJson } from "./review-format.ts";
-import { formCheck, TRIAGE_MARKER, triageComment, type Triage } from "./triage-rules.ts";
+import { specText } from "./issue.ts";
+import {
+  formCheck,
+  type IssueComment,
+  keepOriginal,
+  peopleReplies,
+  TRIAGE_MARKER,
+  triageComment,
+  type Triage,
+} from "./triage-rules.ts";
 import {
   readFactory,
   errorText,
@@ -18,10 +27,9 @@ import {
   setLabel,
 } from "./shared.ts";
 
-const SKILL = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../skills/triage-issue/SKILL.md",
-);
+const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../skills/triage-issue");
+const SKILL = join(SKILL_DIR, "SKILL.md");
+const REWRITE = join(SKILL_DIR, "REWRITE.md");
 
 export interface TriageOptions {
   repoDir: string;
@@ -30,6 +38,8 @@ export interface TriageOptions {
   model?: string;
   /** Only the free form check, no model (for example when no Claude token is set). */
   formOnly?: boolean;
+  /** Started by a reply on the issue: apply what people who can push answered, then triage. */
+  fromReply?: boolean;
 }
 
 /** Reads the model's reply. Anything it left out counts as "not ready", never as ready. */
@@ -51,6 +61,88 @@ export function parseTriage(text: string): Triage {
     split_into: texts(raw.split_into),
     duplicate_of: typeof raw.duplicate_of === "number" ? raw.duplicate_of : null,
     kind: typeof raw.kind === "string" ? raw.kind : "",
+  };
+}
+
+const TOOLS = ["--disallowedTools", "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"];
+
+/**
+ * A reply from someone who can push, on an issue triage found not ready: the model rewrites the
+ * body to say what the reply decided, since the build reads only the body. Returns the changes
+ * made, or none when the replies don't change the issue (or there are none to read).
+ */
+function applyReplies(
+  repo: string,
+  issue: { number: number; title: string; body: string },
+  opts: TriageOptions,
+  cwd: string,
+): { body: string; changes: string[]; costUsd?: number } {
+  const comments = JSON.parse(
+    run(
+      "gh",
+      ["api", `repos/${repo}/issues/${issue.number}/comments`, "--paginate", "--slurp"],
+      cwd,
+    ),
+  ).flat() as (IssueComment & { updated_at: string })[];
+  const mine = comments
+    .filter((c) => c.user?.type === "Bot" && c.body.includes(TRIAGE_MARKER))
+    .at(-1);
+  if (!mine) return { body: issue.body, changes: [] };
+  const replies = peopleReplies(comments, mine.updated_at);
+  if (replies.length === 0) {
+    log(
+      `#${issue.number}: no reply from someone who can push since the last triage, nothing to apply`,
+    );
+    return { body: issue.body, changes: [] };
+  }
+  const prompt = [
+    readFileSync(REWRITE, "utf8"),
+    "## The issue",
+    "<issue>",
+    `# ${issue.title}`,
+    "",
+    specText(issue.body),
+    "</issue>",
+    "## What triage said",
+    "<triage>",
+    mine.body,
+    "</triage>",
+    "## Replies",
+    ...replies.map((r) => `<reply from="${r.user?.login ?? "someone"}">\n${r.body}\n</reply>`),
+    "Reply with the JSON object only.",
+  ].join("\n\n");
+  const args = [...TOOLS, "--max-budget-usd", String(opts.maxBudgetUsd)];
+  if (opts.model) args.push("--model", opts.model);
+  const reply = runClaude({
+    prompt,
+    args,
+    cwd,
+    minutes: 10,
+    saveTo: join(newRunDir(repo, `triage-reply-${issue.number}`), "agent.json"),
+  });
+  if (reply.isError)
+    throw new Error(`The triage session ended with an error: ${reply.result.slice(0, 300)}`);
+  const raw = extractJson(reply.result);
+  if (
+    typeof raw.body !== "string" ||
+    !raw.body.trim() ||
+    raw.body.trim() === specText(issue.body).trim()
+  ) {
+    log(`#${issue.number}: the replies don't change the issue`);
+    return { body: issue.body, changes: [], costUsd: reply.costUsd };
+  }
+  const body = keepOriginal(raw.body, issue.body);
+  run("gh", ["issue", "edit", String(issue.number), "--body", body], cwd);
+  const changes = (Array.isArray(raw.changes) ? raw.changes : []).filter(
+    (c): c is string => typeof c === "string",
+  );
+  log(
+    `#${issue.number}: updated the issue from ${replies.length} repl${replies.length === 1 ? "y" : "ies"}`,
+  );
+  return {
+    body,
+    changes: changes.length ? changes : ["Rewrote the issue from the reply."],
+    costUsd: reply.costUsd,
   };
 }
 
@@ -107,6 +199,14 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
     cwd,
   );
 
+  let changes: string[] = [];
+  let replyCost: number | undefined;
+  if (opts.fromReply && !opts.formOnly) {
+    const applied = applyReplies(repo, issue, opts, cwd);
+    issue.body = applied.body;
+    changes = applied.changes;
+    replyCost = applied.costUsd;
+  }
   const form = formCheck(issue.title, issue.body ?? "");
   let triage: Triage | undefined;
   let costUsd: number | undefined;
@@ -136,19 +236,14 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
       "<issue>",
       `# ${issue.title}`,
       "",
-      issue.body,
+      specText(issue.body),
       "</issue>",
       "Other open issues:",
       others.join("\n") || "(none)",
       "Reply with the JSON object only.",
     ].join("\n\n");
     const runDir = newRunDir(repo, `triage-${issue.number}`);
-    const args = [
-      "--disallowedTools",
-      "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch",
-      "--max-budget-usd",
-      String(opts.maxBudgetUsd),
-    ];
+    const args = [...TOOLS, "--max-budget-usd", String(opts.maxBudgetUsd)];
     if (opts.model) args.push("--model", opts.model);
     const reply = runClaude({
       prompt,
@@ -165,7 +260,12 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
   // Without the model step, a clean form is as far as triage can vouch.
   const ready = form.ok && (opts.formOnly ? true : Boolean(triage?.ready));
   const autoEligible = ready && canAutoBuild(repo, issue.number, cwd);
-  upsertComment(repo, issue.number, triageComment({ form, triage, autoBuild: autoEligible }), cwd);
+  upsertComment(
+    repo,
+    issue.number,
+    triageComment({ form, triage, autoBuild: autoEligible, changes }),
+    cwd,
+  );
   setLabel("issue", issue.number, "needs-info", !ready, cwd);
   setLabel("issue", issue.number, "triaged", ready, cwd);
   log(`#${issue.number}: ${ready ? "ready" : "not ready"}${form.ok ? "" : " (form check)"}`);
@@ -177,7 +277,10 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
     ready,
     formOk: form.ok,
     kind: triage?.kind ?? null,
-    costUsd: costUsd ?? null,
+    costUsd:
+      costUsd === undefined && replyCost === undefined ? null : (costUsd ?? 0) + (replyCost ?? 0),
+    fromReply: Boolean(opts.fromReply),
+    changedFromReply: changes.length > 0,
     autoBuilt,
   });
   return { ready };

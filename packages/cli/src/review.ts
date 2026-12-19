@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isPreviewStatus, previewPages } from "./config.ts";
-import { linkedIssue, parseDoneWhen } from "./issue.ts";
+import { linkedIssue, parseDoneWhen, specText } from "./issue.ts";
 import {
   coverDoneWhen,
   parseReview,
@@ -133,7 +133,7 @@ export function reviewPr(opts: ReviewOptions): ReviewResult {
         ? "The issue text below was saved when the label was added."
         : "The issue text below is its current text.",
       "<issue>",
-      spec.text,
+      specText(spec.text),
       "</issue>",
       "<diff>",
       diff,

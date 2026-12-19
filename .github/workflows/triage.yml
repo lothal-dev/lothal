@@ -1,5 +1,6 @@
 # Triage as a reusable workflow: checks a new or edited issue and asks the author for anything
-# missing. Never starts a build. Without a Claude token it runs the free form check only.
+# missing. A reply from someone who can push, on an issue it found not ready, is applied to the
+# issue body first. Never starts a build. Without a Claude token it runs the free form check only.
 name: lightsout-triage
 
 on:
@@ -8,6 +9,11 @@ on:
       issue:
         required: true
         type: number
+      from-reply:
+        description: Started by a reply on the issue, so triage first applies what people who can push answered
+        required: false
+        type: boolean
+        default: false
       lightsout-ref:
         description: The lightsout commit to run. Only needed if GitHub doesn't tell the workflow which commit the project pinned
         required: false
@@ -67,4 +73,6 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: npm install -g --prefer-offline --no-audit --no-fund --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
       - name: Triage
-        run: node .lightsout-kit/packages/cli/src/cli.ts triage --issue ${{ inputs.issue }}
+        env:
+          FROM_REPLY: ${{ inputs.from-reply && '--from-reply' || '' }}
+        run: node .lightsout-kit/packages/cli/src/cli.ts triage --issue ${{ inputs.issue }} $FROM_REPLY
