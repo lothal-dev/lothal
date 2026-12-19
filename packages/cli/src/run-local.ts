@@ -29,6 +29,7 @@ import {
   runUrl,
   blockedCount,
 } from "./shared.ts";
+import { blockedReason } from "./blockers.ts";
 import {
   approvalProblem,
   branchName,
@@ -410,6 +411,11 @@ export function runLocal(opts: RunOptions): Opened[] {
       const doneWhen = parseDoneWhen(issue.body);
       if (doneWhen.length === 0) {
         log(`#${n}: no "Done when" lines, skipped`);
+        continue;
+      }
+      const blocked = blockedReason(repo, n, issue.body, repoDir);
+      if (blocked) {
+        log(`#${n}: ${blocked}, skipped`);
         continue;
       }
 

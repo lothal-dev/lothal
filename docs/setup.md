@@ -90,6 +90,8 @@ Comments from people without write access are ignored. After 3 rounds the factor
 
 Write an issue with the form, then add the `factory` label. To retry a failed issue, remove `factory-failed` and add `factory` again.
 
+When one issue needs another built first, mark it blocked by that issue: GitHub's own "blocked by" link, or a `Blocked by #N` line in the issue. A run skips it while any issue blocking it is open, and picks it up once they're closed. Issues that block each other in a circle are reported once and never built.
+
 ## 8. Staying up to date
 
 Each lightsout workflow is pinned to a kit commit, so a change to lightsout reaches your gate only after someone here has seen it. `lightsout upgrade` moves every pin to the kit's latest pushed commit; check the diff, run `ready`, then commit.
