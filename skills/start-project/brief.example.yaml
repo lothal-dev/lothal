@@ -1,0 +1,15 @@
+# The answers start-project would ask for. Any key can be left out or set to "you choose".
+what: A calculator site for Indian personal finance (EMI, SIP, PPF), for people comparing options.
+platform: web app # web app, full-stack web, content site, API only, mobile, CLI, library
+stack: you choose
+look:
+  style: plain/minimal # plain/minimal, friendly/rounded, dense/dashboard
+  colour: "#0f766e"
+  mode: both # light, dark, both
+  font: you choose
+  like: https://example.com # optional: a site to take after
+rules:
+  locale: en-IN, ₹ with lakh and crore
+  accessibility: WCAG 2.2 AA
+  never: [tracking, paid APIs, accounts]
+first_feature: An EMI calculator page with the result and a payment table.

@@ -2,6 +2,18 @@
 
 Lightsout runs in your repo's GitHub Actions, on **your own** Claude account. It never ships with a token, and a fork never inherits one: GitHub doesn't copy secrets into forks.
 
+## Starting a new project
+
+For an empty repo, start with the `start-project` skill in your own Claude Code session, before `init`. It asks what you're building and which stack you want (yours is always the one used; it only suggests one if you leave it open), runs that stack's own scaffolder, writes `AGENTS.md`, `docs/PRD.md`, `docs/DESIGN.md` and `docs/ARCHITECTURE.md`, builds the first feature with you as the pattern the rest copy, and runs `init`. The scaffolder and `init` are plain commands; only the questions, the docs and the first feature use your Claude subscription. On a repo with code but no `AGENTS.md`, it drafts the docs from the code instead.
+
+To make the skill available in Claude Code, link it once from the kit:
+
+```bash
+mkdir -p ~/.claude/skills && ln -s ~/.lightsout/kit/skills/start-project ~/.claude/skills/start-project
+```
+
+Then open Claude Code in the new repo and run `/start-project`. To skip the questions, put your answers in `docs/brief.yaml` first, shaped like `skills/start-project/brief.example.yaml`.
+
 ## 1. Run init
 
 ```bash
