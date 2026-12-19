@@ -10,7 +10,7 @@ import {
   protectedFiles,
   buildModel,
 } from "./config.ts";
-import { gateDecision, type GateInput, mergeChecks } from "./gate-rules.ts";
+import { botRunAction, gateDecision, type GateInput, mergeChecks } from "./gate-rules.ts";
 
 const ok: GateInput = {
   isDraft: false,
@@ -439,5 +439,19 @@ describe("a person's approval", () => {
       review: { verdict: "flag", findings: 1 },
     });
     expect(flagged.pass).toBe(false);
+  });
+});
+
+describe("botRunAction", () => {
+  it("deletes a run waiting for approval, which GitHub shows as completed", () => {
+    expect(botRunAction("completed", "action_required")).toBe("delete");
+  });
+  it("cancels a run that hasn't ended", () => {
+    for (const status of ["queued", "waiting", "pending", "requested", "in_progress"])
+      expect(botRunAction(status, null), status).toBe("cancel");
+  });
+  it("leaves a run that already ended", () => {
+    for (const conclusion of ["success", "failure", "cancelled", "skipped"])
+      expect(botRunAction("completed", conclusion), conclusion).toBe("leave");
   });
 });

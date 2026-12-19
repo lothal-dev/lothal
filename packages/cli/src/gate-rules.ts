@@ -134,3 +134,17 @@ export function mergeChecks(
   for (const s of statuses) byName.set(s.context, s.state.toUpperCase());
   return [...byName].map(([name, conclusion]) => ({ name, conclusion }));
 }
+
+/**
+ * What to do with a CI run GitHub started for the Actions bot's pull_request event, so a merge
+ * doesn't leave it behind as a red X. A run waiting for "Approve and run workflows" can show as
+ * completed with conclusion action_required, and GitHub won't cancel a completed run: delete it.
+ * A run still queued or waiting is cancelled. Anything else already ran or ended: leave it.
+ */
+export function botRunAction(
+  status: string,
+  conclusion: string | null,
+): "cancel" | "delete" | "leave" {
+  if (status !== "completed") return "cancel";
+  return conclusion === "action_required" ? "delete" : "leave";
+}

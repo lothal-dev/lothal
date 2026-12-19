@@ -2,6 +2,7 @@
 import { resolve } from "node:path";
 import { isTestFile } from "./config.ts";
 import {
+  botRunAction,
   gateDecision,
   isCheck,
   mergeChecks,
@@ -367,35 +368,53 @@ export function reviewFromComments(
  * "Approve and run workflows", and they never start on their own. The factory starts CI itself
  * (workflow_dispatch), and that run is what the gate checked. If a waiting run is left behind when
  * the gate merges and deletes the branch, GitHub ends it as a failure with no jobs, which puts a red
- * X on a PR that was checked. So cancel those runs first. Best effort: a run that can't be
- * cancelled doesn't stop the merge.
+ * X on a PR that was checked. So remove those runs first (see botRunAction). Best effort: a run
+ * that can't be removed doesn't stop the merge.
  */
 function cancelBotPrRuns(repo: string, sha: string, cwd: string): void {
-  let ids: string[] = [];
+  let runs: { id: string; status: string; conclusion: string | null }[] = [];
   try {
-    ids = run(
+    runs = run(
       "gh",
       [
         "api",
         `repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=50`,
         "--jq",
-        '.workflow_runs[] | select(.actor.login == "github-actions[bot]" and .status != "completed") | .id',
+        '.workflow_runs[] | select(.actor.login == "github-actions[bot]") | [.id, .status, .conclusion] | @tsv',
       ],
       cwd,
     )
       .split("\n")
-      .filter(Boolean);
+      .filter(Boolean)
+      .map((line) => {
+        const [id = "", status = "", conclusion = ""] = line.split("\t");
+        return { id, status, conclusion: conclusion || null };
+      });
   } catch (error) {
     log(`couldn't list waiting CI runs: ${errorText(error).split("\n")[0]}`);
+    return;
   }
-  for (const id of ids) {
+  if (runs.length === 0) log(`no CI runs from the bot's pull_request event on ${sha.slice(0, 7)}`);
+  for (const r of runs) {
+    const action = botRunAction(r.status, r.conclusion);
+    const seen = `CI run ${r.id} (${r.status}${r.conclusion ? `/${r.conclusion}` : ""})`;
+    if (action === "leave") continue;
     try {
-      run("gh", ["api", "-X", "POST", `repos/${repo}/actions/runs/${id}/cancel`], cwd);
+      if (action === "cancel") {
+        try {
+          run("gh", ["api", "-X", "POST", `repos/${repo}/actions/runs/${r.id}/cancel`], cwd);
+          log(`cancelled ${seen}: the dispatched run already checked this commit`);
+          continue;
+        } catch (error) {
+          log(`couldn't cancel ${seen}: ${errorText(error).split("\n")[0]}; deleting it instead`);
+        }
+      }
+      run("gh", ["api", "-X", "DELETE", `repos/${repo}/actions/runs/${r.id}`], cwd);
       log(
-        `cancelled CI run ${id}: it was waiting for approval, and the dispatched run already checked this commit`,
+        `deleted ${seen}: it was waiting for approval, and the dispatched run already checked this commit`,
       );
     } catch (error) {
-      log(`couldn't cancel CI run ${id}: ${errorText(error).split("\n")[0]}`);
+      log(`couldn't remove ${seen}: ${errorText(error).split("\n")[0]}`);
     }
   }
 }
