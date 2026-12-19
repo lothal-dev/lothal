@@ -12,6 +12,12 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isTestFile, parseFactoryYaml, type FactoryConfig } from "./config.ts";
+import {
+  earlierFailures,
+  failureFingerprint,
+  failureMarker,
+  shouldGiveUp,
+} from "./failure-rules.ts";
 
 export const HOME = join(homedir(), ".lightsout");
 const HOOK = resolve(dirname(fileURLToPath(import.meta.url)), "../../../hooks/stop-ready.mjs");
@@ -448,6 +454,43 @@ export function errorText(error: unknown): string {
   return ((e.stderr || e.message || String(error)) + "").trim().split("\n").slice(-6).join("\n");
 }
 
+/**
+ * Comments on an issue or PR written by the factory's own identity: the Actions bot, or the
+ * logged-in user when run locally. Anyone can comment on a public repo, so only these count.
+ */
+export function trustedComments(
+  repo: string,
+  n: number,
+  cwd: string,
+): Array<{ author: string; body: string }> {
+  const trusted = new Set(["github-actions[bot]"]);
+  if (process.env.GITHUB_ACTIONS !== "true") {
+    try {
+      trusted.add(run("gh", ["api", "user", "--jq", ".login"], cwd));
+    } catch {
+      // No user login to trust: only the Actions bot's comments count.
+    }
+  }
+  return (
+    run(
+      "gh",
+      [
+        "api",
+        "--paginate",
+        `repos/${repo}/issues/${n}/comments?per_page=100`,
+        "--jq",
+        ".[] | {author: .user.login, body} | @json",
+      ],
+      cwd,
+    )
+      .split("\n")
+      .filter(Boolean)
+      // gh prints each @json result as a raw line of JSON.
+      .map((line) => JSON.parse(line) as { author: string; body: string })
+      .filter((c) => trusted.has(c.author))
+  );
+}
+
 /** Reports a failed step on the issue, so a failure never goes unnoticed. */
 export function reportFailure(issue: number, step: string, error: unknown, cwd: string): void {
   log(`#${issue}: ${step} failed: ${errorText(error)}`);
@@ -455,6 +498,20 @@ export function reportFailure(issue: number, step: string, error: unknown, cwd: 
     ensureLabel("factory-failed", "b60205", "A factory run failed; see the comment", cwd);
     setLabel("issue", issue, "factory-failed", true, cwd);
     const link = runUrl();
+    const fingerprint = failureFingerprint(step, errorText(error));
+    let earlier: string[] = [];
+    try {
+      const bodies = trustedComments(repoName(cwd), issue, cwd).map((c) => c.body);
+      earlier = earlierFailures(bodies, fingerprint);
+    } catch {
+      // Can't read the history: treat it as a first failure.
+    }
+    const giveUp = shouldGiveUp(earlier.length);
+    if (giveUp) {
+      ensureLabel("needs-person", "d93f0b", "The factory gate wants a person to look", cwd);
+      setLabel("issue", issue, "needs-person", true, cwd);
+    }
+    const runs = [...earlier, link].filter(Boolean).map((l) => `- ${l}`);
     comment(
       "issue",
       issue,
@@ -466,7 +523,10 @@ export function reportFailure(issue: number, step: string, error: unknown, cwd: 
         "```",
         link ? `Run log: ${link}` : "",
         "",
-        `To retry, remove and add the \`factory\` label.`,
+        giveUp
+          ? `This is failure ${earlier.length + 1} with the same cause, so the factory has stopped retrying it and wants a person to look. Runs:\n\n${runs.join("\n")}`
+          : `To retry, remove and add the \`factory\` label.`,
+        failureMarker(fingerprint, link),
       ].join("\n"),
       cwd,
     );

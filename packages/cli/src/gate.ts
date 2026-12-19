@@ -23,6 +23,7 @@ import {
   records,
   repoName,
   run,
+  trustedComments,
 } from "./shared.ts";
 
 export interface GateOptions {
@@ -354,31 +355,7 @@ export function reviewFromComments(
   sha: string,
   cwd: string,
 ): { verdict: "clean" | "flag"; findings: number } | undefined {
-  const trusted = new Set(["github-actions[bot]"]);
-  if (process.env.GITHUB_ACTIONS !== "true") {
-    try {
-      trusted.add(run("gh", ["api", "user", "--jq", ".login"], cwd));
-    } catch {
-      // No user login to trust: only the Actions bot's comments count.
-    }
-  }
-  const comments = run(
-    "gh",
-    [
-      "api",
-      "--paginate",
-      `repos/${repo}/issues/${pr}/comments?per_page=100`,
-      "--jq",
-      ".[] | {author: .user.login, body} | @json",
-    ],
-    cwd,
-  )
-    .split("\n")
-    .filter(Boolean)
-    // gh prints each @json result as a raw line of JSON.
-    .map((line) => JSON.parse(line) as { author: string; body: string });
-  return comments
-    .filter((c) => trusted.has(c.author))
+  return trustedComments(repo, pr, cwd)
     .map((c) => parseReviewMarker(c.body, sha))
     .filter((r) => r !== undefined)
     .at(-1);
