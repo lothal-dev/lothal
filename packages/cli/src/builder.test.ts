@@ -8,6 +8,7 @@ import {
   readyEnv,
 } from "./builder.ts";
 import { FactoryConfigError, parseFactoryYaml } from "./config.ts";
+import { copilotTokenShape } from "./doctor.ts";
 import { noChangeReason } from "./run-local.ts";
 
 describe("build.agent", () => {
@@ -167,5 +168,13 @@ describe("Copilot messages", () => {
     expect(noChangeReason({ isError: true, result: "rate limit" }, "copilot")).toMatch(
       /^Copilot's/,
     );
+  });
+
+  it("describes a token without showing it, and refuses classic tokens", () => {
+    expect(copilotTokenShape(`github_pat_${"a".repeat(82)}`)).toBe(
+      "fine-grained token, 93 characters",
+    );
+    expect(() => copilotTokenShape("ghp_abc")).toThrow(/classic/);
+    expect(() => copilotTokenShape("sk-ant-oat")).toThrow(/doesn't look like/);
   });
 });

@@ -35,6 +35,9 @@ on:
       claude-token:
         description: Token from `claude setup-token` for the subscription the factory runs on
         required: false
+      copilot-token:
+        description: Fine-grained token with the Copilot Requests permission, for build.agent copilot
+        required: false
 
 jobs:
   factory:
@@ -43,6 +46,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       LIGHTSOUT_CLAUDE_TOKEN: ${{ secrets.claude-token }}
+      LIGHTSOUT_COPILOT_TOKEN: ${{ secrets.copilot-token }}
       LIGHTSOUT_DISPATCH_CI: ${{ inputs.ci-workflow }}
       # Never fall back to another Claude login: no token, no run.
       LIGHTSOUT_REQUIRE_TOKEN: "1"
@@ -97,10 +101,19 @@ jobs:
       - name: Install lightsout's own dependencies
         working-directory: .lightsout-kit
         run: pnpm install --prod --frozen-lockfile --ignore-scripts
-      - name: Does this project have deploy previews?
+      - name: What does this project need (deploy previews, Copilot)?
         id: needs
         run: |
           if grep -q '^preview:' factory.yaml 2>/dev/null; then echo "browser=true" >> "$GITHUB_OUTPUT"; else echo "browser=false" >> "$GITHUB_OUTPUT"; fi
+          # build.agent (indented under build:); review_agent doesn't match.
+          if grep -Eq "^[[:space:]]+agent:[[:space:]]*[\"']?copilot" factory.yaml 2>/dev/null; then echo "copilot=true" >> "$GITHUB_OUTPUT"; else echo "copilot=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Refuse to build with Copilot without the project's Copilot token
+        if: steps.needs.outputs.copilot == 'true' && (inputs.mode == 'run' || inputs.mode == '')
+        run: |
+          if [ -z "$LIGHTSOUT_COPILOT_TOKEN" ]; then
+            echo "::error::factory.yaml builds with Copilot: set the COPILOT_GITHUB_TOKEN secret (a fine-grained token with the Copilot Requests permission). Nothing was run."
+            exit 1
+          fi
       - name: Cache Claude Code and the browser
         uses: actions/cache@v5
         with:
@@ -114,6 +127,13 @@ jobs:
         run: |
           npm install -g --prefer-offline --no-audit --no-fund --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
           claude --version
+      - name: Install GitHub Copilot CLI
+        # The builder when factory.yaml says build.agent: copilot. Review stays on Claude Code.
+        if: steps.needs.outputs.copilot == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm install -g --prefer-offline --no-audit --no-fund --allow-scripts=@github/copilot @github/copilot
+          copilot --version
       - name: Set up agent-browser for preview screenshots
         if: steps.needs.outputs.browser == 'true'
         working-directory: ${{ runner.temp }}
