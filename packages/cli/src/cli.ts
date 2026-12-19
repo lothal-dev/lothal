@@ -5,6 +5,7 @@ import type { Models } from "./config.ts";
 import { doctor } from "./doctor.ts";
 import { init } from "./init.ts";
 import { respondPr } from "./respond.ts";
+import { audit } from "./audit.ts";
 import { upgrade } from "./upgrade.ts";
 import { proposeUpgrade } from "./upgrade-propose.ts";
 import { syncLabels } from "./labels.ts";
@@ -41,6 +42,11 @@ const USAGE = `Usage:
   lightsout respond --pr N     Make the changes people with write access asked for on a factory PR
   lightsout upgrade [--to REF]  Move this repo's workflows to the kit's latest pushed commit (or REF)
   --propose                upgrade: then open or update a pull request (or an issue) for it
+  lightsout audit              List merged factory PRs not yet audited, by kind of change
+  --pr <n>                 audit: audit one PR; the gate's verdict and the review stay hidden until your call
+  --miss <n> --reason TEXT audit: record a miss found after the merge (revert, rollback, hotfix)
+  --summary                audit: audits, misses and clean audits in a row per kind
+  --branch-prefix <p>      audit: which merged PRs count (default factory/)
   lightsout labels             Create the factory's labels, or update their colours and descriptions
   --skip-ready             doctor: don't run install and ready
 
@@ -76,6 +82,10 @@ const { positionals, values } = parseArgs({
     force: { type: "boolean", default: false },
     to: { type: "string" },
     propose: { type: "boolean", default: false },
+    miss: { type: "string" },
+    reason: { type: "string" },
+    summary: { type: "boolean", default: false },
+    "branch-prefix": { type: "string" },
     "allow-prs": { type: "boolean", default: false },
     label: { type: "string" },
     "dry-run": { type: "boolean", default: false },
@@ -136,6 +146,7 @@ if (
     "init",
     "respond",
     "upgrade",
+    "audit",
   ].includes(command ?? "") ||
   (["review", "fix", "gate", "respond"].includes(command ?? "") && !values.pr) ||
   (command === "triage" && !values.issue)
@@ -154,6 +165,17 @@ const options = {
 };
 
 const repoDir = values["repo-dir"] ?? process.cwd();
+if (command === "audit") {
+  const ok = await audit({
+    repoDir,
+    pr: options.pr,
+    miss: values.miss ? Number(values.miss) : undefined,
+    reason: values.reason,
+    summary: values.summary,
+    branchPrefix: values["branch-prefix"],
+  });
+  process.exit(ok ? 0 : 1);
+}
 if (command === "upgrade") {
   const result = upgrade({ repoDir, to: values.to });
   if (values.propose) proposeUpgrade(result, repoDir);
