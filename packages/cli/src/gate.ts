@@ -200,6 +200,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
     "the required checks passed, the review is clean, no protected files, within the size limit";
   let merged = false;
   if (decision.pass && config.gateMode === "auto") {
+    cancelBotPrRuns(repo, state.headRefOid, repoDir);
     // Merge exactly the commit that was checked: a push that lands in between makes this fail.
     run(
       "gh",
@@ -359,4 +360,42 @@ export function reviewFromComments(
     .map((c) => parseReviewMarker(c.body, sha))
     .filter((r) => r !== undefined)
     .at(-1);
+}
+
+/**
+ * CI runs GitHub starts for a pull_request event from the Actions bot wait for someone to press
+ * "Approve and run workflows", and they never start on their own. The factory starts CI itself
+ * (workflow_dispatch), and that run is what the gate checked. If a waiting run is left behind when
+ * the gate merges and deletes the branch, GitHub ends it as a failure with no jobs, which puts a red
+ * X on a PR that was checked. So cancel those runs first. Best effort: a run that can't be
+ * cancelled doesn't stop the merge.
+ */
+function cancelBotPrRuns(repo: string, sha: string, cwd: string): void {
+  let ids: string[] = [];
+  try {
+    ids = run(
+      "gh",
+      [
+        "api",
+        `repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=50`,
+        "--jq",
+        '.workflow_runs[] | select(.actor.login == "github-actions[bot]" and .status != "completed") | .id',
+      ],
+      cwd,
+    )
+      .split("\n")
+      .filter(Boolean);
+  } catch (error) {
+    log(`couldn't list waiting CI runs: ${errorText(error).split("\n")[0]}`);
+  }
+  for (const id of ids) {
+    try {
+      run("gh", ["api", "-X", "POST", `repos/${repo}/actions/runs/${id}/cancel`], cwd);
+      log(
+        `cancelled CI run ${id}: it was waiting for approval, and the dispatched run already checked this commit`,
+      );
+    } catch (error) {
+      log(`couldn't cancel CI run ${id}: ${errorText(error).split("\n")[0]}`);
+    }
+  }
 }
