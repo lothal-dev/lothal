@@ -163,3 +163,17 @@ describe("review marker", () => {
     expect(parseReviewMarker(forged, sha)).toEqual({ verdict: "flag", findings: 2 });
   });
 });
+
+describe("reviewComment preview links", () => {
+  it("links each preview page the reviewer saw", () => {
+    const body = reviewComment(clean, undefined, [
+      { page: "/", url: "https://deploy-preview-39--x.netlify.app/" },
+      { page: "/emi", url: "https://deploy-preview-39--x.netlify.app/emi" },
+    ]);
+    expect(body).toContain("### Preview");
+    expect(body).toContain("- [`/emi`](https://deploy-preview-39--x.netlify.app/emi)");
+  });
+  it("has no preview section without pages", () => {
+    expect(reviewComment(clean)).not.toContain("### Preview");
+  });
+});

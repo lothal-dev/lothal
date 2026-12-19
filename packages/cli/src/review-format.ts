@@ -127,7 +127,17 @@ export function coverDoneWhen(review: Review, expected: string[]): Review {
 
 const STATUS = { met: "✅ met", not_met: "❌ not met", unclear: "❔ can't tell" } as const;
 
-export function reviewComment(review: Review, headSha?: string): string {
+/** A page of the deploy preview the reviewer saw. */
+export interface PreviewLink {
+  page: string;
+  url: string;
+}
+
+export function reviewComment(
+  review: Review,
+  headSha?: string,
+  preview: PreviewLink[] = [],
+): string {
   const v = verdict(review);
   const lines = [
     "## lightsout review",
@@ -154,6 +164,13 @@ export function reviewComment(review: Review, headSha?: string): string {
       );
     }
   }
+  if (preview.length > 0)
+    lines.push(
+      "",
+      "### Preview",
+      "",
+      ...preview.map((p) => `- [\`${p.page}\`](${p.url}) (checked at phone width)`),
+    );
   if (review.touches_gate_files)
     lines.push("", "Touches the gate's own files, so a person must review it.");
   lines.push(

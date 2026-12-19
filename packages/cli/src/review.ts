@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isPreviewStatus, previewPages } from "./config.ts";
+import type { PreviewLink } from "./review-format.ts";
 import { linkedIssue, parseDoneWhen, specText } from "./issue.ts";
 import {
   coverDoneWhen,
@@ -120,9 +121,12 @@ export function reviewPr(opts: ReviewOptions): ReviewResult {
     // hooks in them, without asking: take them out of this throwaway copy before the session starts.
     for (const name of ["settings.json", "settings.local.json"])
       rmSync(join(worktree, ".claude", name), { force: true });
-    const preview =
+    const { text: preview, links: previewLinks } =
       opts.preview === false
-        ? "There is no deploy preview for this review, so the rendered page can't be checked."
+        ? {
+            text: "There is no deploy preview for this review, so the rendered page can't be checked.",
+            links: [],
+          }
         : capturePreview(repo, pr.number, pr.headRefOid, worktree, runDir, cwd);
     const skill = readFileSync(SKILL, "utf8").replace(/^---[\s\S]*?---\n/, "");
     const prompt = [
@@ -173,7 +177,7 @@ export function reviewPr(opts: ReviewOptions): ReviewResult {
       readable = false;
     }
     writeFileSync(join(runDir, "review.json"), JSON.stringify(review, null, 2));
-    const body = reviewComment(review, pr.headRefOid);
+    const body = reviewComment(review, pr.headRefOid, previewLinks);
     writeFileSync(join(runDir, "comment.md"), body);
     const v = verdict(review);
     if (opts.post)
@@ -217,10 +221,13 @@ function capturePreview(
   worktree: string,
   runDir: string,
   cwd: string,
-): string {
+): { text: string; links: PreviewLink[] } {
   const config = readFactory(cwd).preview;
   if (!config)
-    return "There is no deploy preview for this repo, so the rendered page can't be checked.";
+    return {
+      text: "There is no deploy preview for this repo, so the rendered page can't be checked.",
+      links: [],
+    };
   const deadline = Date.now() + 8 * 60 * 1000;
   let state = "pending";
   while (Date.now() < deadline) {
@@ -237,13 +244,17 @@ function capturePreview(
     run("sleep", ["15"], cwd);
   }
   if (state !== "success")
-    return `The deploy preview for this commit is ${state}, so the rendered page wasn't checked. Say so in your summary.`;
+    return {
+      text: `The deploy preview for this commit is ${state}, so the rendered page wasn't checked. Say so in your summary.`,
+      links: [],
+    };
 
   const base = config.url.replace("{pr}", String(pr));
   const changed = run("gh", ["pr", "diff", String(pr), "--name-only"], cwd)
     .split("\n")
     .filter(Boolean);
   const pages = previewPages(changed, config.pages, config.pageFrom);
+  const links: PreviewLink[] = [];
   const dir = join(worktree, ".lightsout", "preview");
   mkdirSync(dir, { recursive: true });
   const lines = [
@@ -255,6 +266,7 @@ function capturePreview(
     try {
       const text = screenshot(base + page, png, cwd);
       copyFileSync(png, join(runDir, `${name}.png`));
+      links.push({ page, url: base + page });
       lines.push(
         `- \`${page}\`: read the image .lightsout/preview/${name}.png. Page text: ${text}`,
       );
@@ -272,7 +284,7 @@ function capturePreview(
   lines.push(
     "Look at every screenshot. A page that doesn't render, shows wrong numbers, overflows on a phone or breaks docs/DESIGN.md is a finding; cite the page instead of a file line when that's where you saw it.",
   );
-  return lines.join("\n");
+  return { text: lines.join("\n"), links };
 }
 
 /** Phone-width screenshot of a page. agent-browser when it's installed, else Playwright's CLI. */
