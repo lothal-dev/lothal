@@ -1,7 +1,15 @@
 // The builder agent, chosen by build.agent in factory.yaml. Claude Code checks `ready` itself
 // with a Stop hook; GitHub Copilot CLI has none, so the runner checks and sends it back.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BuildAgent } from "./config.ts";
@@ -60,6 +68,12 @@ function emptyGhConfig(): string {
   return ghConfig;
 }
 
+/**
+ * Tools a reviewing Copilot session may not use: it reads files and nothing else. No shell, no
+ * writes, and not the built-in GitHub tools.
+ */
+export const COPILOT_READ_ONLY = ["write", "shell", "github-mcp-server"];
+
 /** Tools the Copilot session may not use. It also has no GitHub token to push with. */
 export const COPILOT_DENIED = [
   "shell(git push)",
@@ -74,10 +88,20 @@ export const COPILOT_DENIED = [
  * The Copilot CLI command line, kept in one place: check it against `copilot --help` when the CLI
  * changes. The prompt is an argument, and Linux limits one argument to about 128 KB.
  */
-export function copilotArgs(prompt: string): string[] {
+export function copilotArgs(
+  prompt: string,
+  opts: { model?: string; readOnly?: boolean } = {},
+): string[] {
   if (Buffer.byteLength(prompt) > 100_000)
     throw new Error("The task is too long for Copilot's -p argument.");
-  return ["-p", prompt, "--allow-all-tools", ...COPILOT_DENIED.flatMap((t) => ["--deny-tool", t])];
+  const denied = opts.readOnly ? COPILOT_READ_ONLY : COPILOT_DENIED;
+  return [
+    "-p",
+    prompt,
+    "--allow-all-tools",
+    ...denied.flatMap((t) => ["--deny-tool", t]),
+    ...(opts.model ? ["--model", opts.model] : []),
+  ];
 }
 
 /** What the builder is told after `ready` failed. Each Copilot session starts fresh, so it repeats the task. */
@@ -135,14 +159,14 @@ export function fixLoop<R extends { isError: boolean }>(opts: {
   }
 }
 
-function copilotSession(
-  prompt: string,
+export function copilotSession(
+  args: string[],
   cwd: string,
   minutes: number,
   saveTo: string,
   env: NodeJS.ProcessEnv,
 ): ClaudeReply {
-  const agent = spawnSync("copilot", copilotArgs(prompt), {
+  const agent = spawnSync("copilot", args, {
     cwd,
     env,
     encoding: "utf8",
@@ -209,7 +233,13 @@ function runCopilotBuilder(
   const env = copilotEnv(token);
   const head = run("git", ["rev-parse", "HEAD"], worktree);
   const session = (task: string, minutes: number) => {
-    const reply = copilotSession(task, worktree, minutes, join(runDir, "agent.log"), env);
+    const reply = copilotSession(
+      copilotArgs(task, { model: limits.model }),
+      worktree,
+      minutes,
+      join(runDir, "agent.log"),
+      env,
+    );
     // The runner makes the commit. If Copilot made one anyway, keep its changes but undo the commit.
     if (run("git", ["rev-parse", "HEAD"], worktree) !== head)
       run("git", ["reset", "--soft", head], worktree);
@@ -226,4 +256,38 @@ function runCopilotBuilder(
   });
   if (rounds > 0) log(`Copilot had ${rounds} fix round(s)`);
   return { ...reply, readyOk };
+}
+
+/**
+ * A review on Copilot: read-only, on the PR's checkout, with only the Copilot token. The task goes
+ * in a file, because a diff can be longer than one command-line argument allows. Copilot loads
+ * instruction files from the checkout it runs in, so the PR's own are removed first: the PR
+ * mustn't brief its reviewer.
+ */
+export function runCopilotReview(
+  prompt: string,
+  worktree: string,
+  runDir: string,
+  model: string | undefined,
+): ClaudeReply {
+  const token = copilotToken();
+  if (!token)
+    return {
+      result: "Copilot authentication: no token. Set the COPILOT_GITHUB_TOKEN secret.",
+      isError: true,
+      exitCode: null,
+    };
+  for (const path of [".github/copilot-instructions.md", ".github/instructions"])
+    rmSync(join(worktree, path), { recursive: true, force: true });
+  mkdirSync(join(worktree, ".lightsout"), { recursive: true });
+  writeFileSync(join(worktree, ".lightsout", "review-task.md"), prompt);
+  const ask =
+    "Your task is in .lightsout/review-task.md. Read the whole file and do what it says. Reply with the JSON object only.";
+  return copilotSession(
+    copilotArgs(ask, { model, readOnly: true }),
+    worktree,
+    20,
+    join(runDir, "agent.log"),
+    copilotEnv(token),
+  );
 }

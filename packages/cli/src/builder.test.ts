@@ -180,3 +180,17 @@ describe("Copilot messages", () => {
     expect(() => copilotTokenShape("sk-ant-oat")).toThrow(/doesn't look like/);
   });
 });
+
+describe("copilotArgs for a review", () => {
+  it("is read-only and passes the model", () => {
+    const args = copilotArgs("task", { model: "gpt-5", readOnly: true });
+    for (const tool of ["write", "shell", "github-mcp-server"])
+      expect(args.join(" ")).toContain(`--deny-tool ${tool}`);
+    expect(args.slice(-2)).toEqual(["--model", "gpt-5"]);
+  });
+  it("builds with the build deny list and no model by default", () => {
+    const args = copilotArgs("task");
+    expect(args).toContain("shell(git push)");
+    expect(args).not.toContain("--model");
+  });
+});

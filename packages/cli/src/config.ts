@@ -14,6 +14,18 @@ export interface Models {
 export type BuildAgent = "claude-code" | "copilot";
 export const BUILD_AGENTS: BuildAgent[] = ["claude-code", "copilot"];
 
+/** Claude Code's short model names, which Copilot CLI doesn't know: it names models in full. */
+export const CLAUDE_ALIASES = ["haiku", "sonnet", "opus", "default", "opusplan"];
+
+/**
+ * The model to give an agent for a step. A Claude short name set for a Copilot step (for example
+ * models.review: sonnet left over from claude-code) is dropped, so Copilot uses its default.
+ */
+export function modelFor(agent: BuildAgent, model: string | undefined): string | undefined {
+  if (!model) return undefined;
+  return agent === "copilot" && CLAUDE_ALIASES.includes(model) ? undefined : model;
+}
+
 export interface FactoryConfig {
   /**
    * "collaborators": when triage finds an issue from someone with write access ready, it adds the
@@ -29,8 +41,13 @@ export interface FactoryConfig {
   factoryWorkflow: string;
   install: string;
   ready: string;
-  /** build.agent. Review stays on Claude Code whichever builds. */
+  /** build.agent: the tool that builds. */
   agent: BuildAgent;
+  /**
+   * review.agent: the tool that reviews. A different one from the builder doesn't share its blind
+   * spots. Fixes and answers to comments stay on Claude Code.
+   */
+  reviewAgent: BuildAgent;
   /** The label that approves a build. */
   label: string;
   maxChangedLines: number;
@@ -144,6 +161,7 @@ export function parseFactoryYaml(text: string): FactoryConfig {
   const gate = section("gate");
   const preview = section("preview");
   const audit = section("audit");
+  const review = section("review");
 
   const mode = read("gate", gate, "mode", "observe", '"observe" or "auto"', (v) =>
     ["observe", "auto"].includes(v as string),
@@ -168,6 +186,9 @@ export function parseFactoryYaml(text: string): FactoryConfig {
     install: read("project", project, "install", "pnpm install", "a command", isText),
     ready: read("project", project, "ready", "pnpm ready", "a command", isText),
     agent: read("build", build, "agent", "claude-code", '"claude-code" or "copilot"', (v) =>
+      BUILD_AGENTS.includes(v as BuildAgent),
+    ),
+    reviewAgent: read("review", review, "agent", "claude-code", '"claude-code" or "copilot"', (v) =>
       BUILD_AGENTS.includes(v as BuildAgent),
     ),
     label: read("intake", intake, "label", "factory", "a label name", isText),
@@ -276,6 +297,8 @@ export function parseFactoryYaml(text: string): FactoryConfig {
       problems.push(`models.${key}: unknown step (use triage, build, review or retry)`);
     }
   }
+  for (const key of Object.keys(review))
+    if (key !== "agent") problems.push(`review.${key}: unknown key (only agent)`);
   if ("url" in preview) {
     config.preview = {
       url: read("preview", preview, "url", "", "a URL", isText),

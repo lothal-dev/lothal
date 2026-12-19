@@ -210,7 +210,7 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
       true,
     ),
   );
-  if (config.agent === "copilot") {
+  if (config.agent === "copilot" || config.reviewAgent === "copilot") {
     const inActions = process.env.GITHUB_ACTIONS === "true";
     checks.push(
       attempt("Copilot CLI installed", () =>
@@ -219,7 +219,7 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
     );
     checks.push(
       attempt(
-        "Copilot token for the builder",
+        `Copilot token for the ${[config.agent === "copilot" && "builder", config.reviewAgent === "copilot" && "reviewer"].filter(Boolean).join(" and ")}`,
         () => {
           const token = copilotToken();
           if (!token)

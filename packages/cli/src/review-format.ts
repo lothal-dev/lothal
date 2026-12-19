@@ -137,6 +137,7 @@ export function reviewComment(
   review: Review,
   headSha?: string,
   preview: PreviewLink[] = [],
+  reviewer = "Claude",
 ): string {
   const v = verdict(review);
   const lines = [
@@ -175,7 +176,7 @@ export function reviewComment(
     lines.push("", "Touches the gate's own files, so a person must review it.");
   lines.push(
     "",
-    "<sub>Reviewer: a separate Claude session with read-only tools that never saw the build.</sub>",
+    `<sub>Reviewer: a separate ${reviewer} session with read-only tools that never saw the build.</sub>`,
   );
   if (headSha) lines.push("", reviewMarker(headSha, v, review.findings.length));
   return lines.join("\n");

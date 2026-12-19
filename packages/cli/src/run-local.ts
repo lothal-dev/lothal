@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { cleanup } from "./cleanup.ts";
 import { runBuilder } from "./builder.ts";
-import { buildModel, protectedFiles, type BuildAgent } from "./config.ts";
+import { buildModel, protectedFiles, type BuildAgent, modelFor } from "./config.ts";
 import {
   comment,
   defaultBranch,
@@ -194,18 +194,18 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
     const config = readFactory(worktree);
     if (!shellPasses(config.install, worktree)) throw new Error(`${config.install} failed`);
     const agent = config.agent;
-    // models.* and model: labels name Claude models, which Copilot doesn't know.
-    const model =
-      agent === "claude-code"
-        ? buildModel({
-            flag: opts.model,
-            labels: issue.labels,
-            retry: Boolean(issue.failedAt),
-            models: config.models,
-          })
-        : undefined;
-    if (agent === "copilot") log(`#${n}: building with GitHub Copilot CLI, on its default model`);
-    if (model) log(`#${n}: building with ${model}`);
+    // A Claude short name (sonnet) means nothing to Copilot: it then uses its own default.
+    const model = modelFor(
+      agent,
+      buildModel({
+        flag: opts.model,
+        labels: issue.labels,
+        retry: Boolean(issue.failedAt),
+        models: config.models,
+      }),
+    );
+    if (agent === "copilot") log(`#${n}: building with GitHub Copilot CLI`);
+    log(`#${n}: building with ${model ?? "the default model"}`);
     const builder = runBuilder(agent, buildPrompt(issue), worktree, config.ready, runDir, {
       ...opts,
       model,

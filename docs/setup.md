@@ -27,7 +27,7 @@ It writes `factory.yaml`, the issue form and the workflows (it keeps any that ex
 
 ## 2. Add your Claude token
 
-Lightsout uses Claude Code (or [Copilot for building](#building-with-copilot-instead-of-claude)), with a Claude subscription token (Pro, Max, Team or Enterprise), billed to that plan's Claude Code usage. Claude Console API keys aren't wired into the workflow yet.
+Lightsout uses Claude Code (or [Copilot for building or reviewing](#building-or-reviewing-with-copilot)), with a Claude subscription token (Pro, Max, Team or Enterprise), billed to that plan's Claude Code usage. Claude Console API keys aren't wired into the workflow yet.
 
 Run this in a terminal where Claude Code is signed in to the account that should pay:
 
@@ -49,15 +49,17 @@ Then run the factory workflow with **mode: doctor** (Actions tab, then factory, 
 - **Other people's or customers' repos:** they use their own subscription or API key, never yours. Anthropic doesn't allow routing other people's work through a Pro or Max login.
 - **Usage:** every run counts against the account's Claude Code limits. Pro has the smallest limits, so build one issue at a time at first. A run that hits the limit labels the issue `factory-failed` and says so.
 
-### Building with Copilot instead of Claude
+### Building or reviewing with Copilot
 
-The builder can be GitHub Copilot CLI, on your own Copilot plan. Review stays on Claude Code, so you still need the Claude token above, and the reviewer is a different agent and session from the builder.
+The builder, the reviewer or both can be GitHub Copilot CLI, on your own Copilot plan. Picking a different tool for each is worth it: a reviewer from another vendor doesn't share the builder's blind spots. Fixes and answers to `@lightsout` comments stay on Claude Code, so you still need the Claude token above.
 
-1. In `factory.yaml`, set `agent: copilot` under `build:`.
+1. In `factory.yaml`, set `agent: copilot` under `build:`, under `review:`, or both. Each step's model is `models.build` or `models.review`, named the way that step's tool names models: for Copilot its full names (for example `gpt-5`). A Claude short name like `sonnet` on a Copilot step is ignored, and Copilot uses its default.
 2. Make a fine-grained personal access token, owned by your personal account (Settings, Developer settings, Fine-grained tokens), with only the **Copilot Requests** permission and no repository access. Classic `ghp_` tokens don't work with Copilot CLI.
 3. `gh secret set COPILOT_GITHUB_TOKEN -R <owner>/<repo>` and paste it. The factory workflow installs Copilot CLI only when `factory.yaml` asks for it, and refuses to build without the secret.
 
-Copilot has no stop hook, so the runner runs `ready` after the session and sends Copilot back with the failure, up to `max_fix_rounds`, all inside `max_minutes`. Copilot uses its default model: `models.*` names Claude models. `max_cost_usd` doesn't apply, and the run record leaves the cost empty. Answering review findings and `@lightsout` comments still uses Claude Code.
+Copilot has no stop hook, so the runner runs `ready` after the session and sends Copilot back with the failure, up to `max_fix_rounds`, all inside `max_minutes`. `max_cost_usd` doesn't apply, and the run record leaves the cost empty.
+
+A Copilot review is read-only: no shell, no writes, no GitHub tools, and only the Copilot token. The PR's own `.github/copilot-instructions.md` and `.github/instructions/` are removed from the review's checkout first, so a PR can't brief its reviewer. The comment says which tool reviewed. Projects set up before this need `copilot-token: ${{ secrets.COPILOT_GITHUB_TOKEN }}` under `secrets:` in their `factory.yml` (it's in `templates/factory-workflow.yml`).
 
 Not supported yet:
 

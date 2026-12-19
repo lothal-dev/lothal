@@ -11,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isPreviewStatus, previewPages } from "./config.ts";
+import { isPreviewStatus, modelFor, previewPages } from "./config.ts";
+import { runCopilotReview } from "./builder.ts";
 import type { PreviewLink } from "./review-format.ts";
 import { linkedIssue, parseDoneWhen, specText } from "./issue.ts";
 import {
@@ -155,14 +156,19 @@ export function reviewPr(opts: ReviewOptions): ReviewResult {
       "--safe-mode",
     ];
     if (opts.model) args.push("--model", opts.model);
-    log(`reviewing PR #${pr.number}`);
-    const reply = runClaude({
-      prompt,
-      args,
-      cwd: worktree,
-      minutes: 20,
-      saveTo: join(runDir, "agent.json"),
-    });
+    const agent = readFactory(cwd).reviewAgent;
+    const model = modelFor(agent, opts.model);
+    log(`reviewing PR #${pr.number}${agent === "copilot" ? " with GitHub Copilot CLI" : ""}`);
+    const reply =
+      agent === "copilot"
+        ? runCopilotReview(prompt, worktree, runDir, model)
+        : runClaude({
+            prompt,
+            args,
+            cwd: worktree,
+            minutes: 20,
+            saveTo: join(runDir, "agent.json"),
+          });
     // A reply that can't be read is still a review: one that sends the PR to a person.
     let review: Review;
     let readable = true;
@@ -177,14 +183,20 @@ export function reviewPr(opts: ReviewOptions): ReviewResult {
       readable = false;
     }
     writeFileSync(join(runDir, "review.json"), JSON.stringify(review, null, 2));
-    const body = reviewComment(review, pr.headRefOid, previewLinks);
+    const body = reviewComment(
+      review,
+      pr.headRefOid,
+      previewLinks,
+      agent === "copilot" ? "GitHub Copilot" : "Claude",
+    );
     writeFileSync(join(runDir, "comment.md"), body);
     const v = verdict(review);
     if (opts.post)
       run("gh", ["pr", "comment", String(opts.pr), "--body-file", join(runDir, "comment.md")], cwd);
     record({
       type: opts.scoring ? "review-score-run" : "review",
-      model: opts.model ?? null,
+      model: model ?? null,
+      agent,
       repo,
       pr: opts.pr,
       issue,

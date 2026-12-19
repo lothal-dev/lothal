@@ -36,9 +36,17 @@ build:
   max_cost_usd: 5
   max_minutes: 30
 
+review:
+  # The tool that reviews each PR: claude-code (default) or copilot (on your Copilot plan, with the
+  # COPILOT_GITHUB_TOKEN secret). A different tool from the builder doesn't share its blind spots.
+  # Fixes and answers to PR comments stay on Claude Code.
+  agent: claude-code
+
 models:
-  # The model for each step, as Claude Code names them (haiku, sonnet, opus, or a full model ID).
-  # Unset steps use the account's default. An issue labelled model:<name> builds with that model.
+  # The model for each step, as that step's tool names them: for Claude Code haiku, sonnet, opus or
+  # a full ID; for Copilot its full names (for example gpt-5). A Claude short name on a Copilot step
+  # is ignored, so Copilot uses its default. Unset steps use the account's default. An issue
+  # labelled model:<name> builds with that model.
   triage: haiku
   build: sonnet
   review: sonnet

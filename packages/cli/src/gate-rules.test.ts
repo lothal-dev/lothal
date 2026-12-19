@@ -9,6 +9,7 @@ import {
   previewPages,
   protectedFiles,
   buildModel,
+  modelFor,
 } from "./config.ts";
 import { botRunAction, gateDecision, type GateInput, mergeChecks } from "./gate-rules.ts";
 
@@ -205,6 +206,7 @@ preview:
       label: "factory",
       autoBuild: "off",
       autoSplit: "off",
+      reviewAgent: "claude-code",
       factoryWorkflow: "factory.yml",
       maxChangedLines: 300,
       maxFixRounds: undefined,
@@ -454,5 +456,20 @@ describe("botRunAction", () => {
   it("leaves a run that already ended", () => {
     for (const conclusion of ["success", "failure", "cancelled", "skipped"])
       expect(botRunAction("completed", conclusion), conclusion).toBe("leave");
+  });
+});
+
+describe("review.agent and models per agent", () => {
+  it("reads the reviewing tool, claude-code by default", () => {
+    expect(parseFactoryYaml("").reviewAgent).toBe("claude-code");
+    expect(parseFactoryYaml("review:\n  agent: copilot\n").reviewAgent).toBe("copilot");
+    expect(() => parseFactoryYaml("review:\n  agent: codex\n")).toThrow(/review.agent/);
+    expect(() => parseFactoryYaml("review:\n  model: x\n")).toThrow(/review.model/);
+  });
+  it("drops a Claude short name on a Copilot step", () => {
+    expect(modelFor("copilot", "sonnet")).toBeUndefined();
+    expect(modelFor("copilot", "gpt-5")).toBe("gpt-5");
+    expect(modelFor("claude-code", "sonnet")).toBe("sonnet");
+    expect(modelFor("copilot", undefined)).toBeUndefined();
   });
 });
