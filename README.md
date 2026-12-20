@@ -1,5 +1,7 @@
 # Lothal
 
+**Issues in. Checked pull requests out.**
+
 A software factory for small teams. Lothal turns GitHub issues into checked pull requests, and earns auto-merge one kind of change at a time from audits of what was merged.
 
 Named after Lothal, a planned town of the Indus Valley built around its dockyard and workshops: a place made for making things.
