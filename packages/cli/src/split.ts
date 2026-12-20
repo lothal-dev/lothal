@@ -1,25 +1,32 @@
 // Creates the sub-issues of a split: in order, linked to the parent as GitHub sub-issues, with
 // blocked-by links between them so the factory builds each one after the ones it needs.
 import { errorText, log, run } from "./shared.ts";
-import { type Part, splitMarker } from "./split-rules.ts";
+import { type Part, partBlockers, splitMarker } from "./split-rules.ts";
 
 function issueId(repo: string, n: number, cwd: string): string {
   return run("gh", ["api", `repos/${repo}/issues/${n}`, "--jq", ".id"], cwd);
 }
 
-/** Creates the parts and links them. A link GitHub refuses is logged; the issues still stand. */
+/**
+ * Creates the parts and links them. `inherited` is what the parent still waits on; every part
+ * waits on it too. A link GitHub refuses is logged; the issues still stand.
+ */
 export function createParts(
   repo: string,
   parent: number,
   parts: Part[],
   by: string,
   cwd: string,
+  inherited: number[] = [],
 ): { number: number; title: string; after: number[] }[] {
   const made: { number: number; title: string; after: number[] }[] = [];
   for (const part of parts) {
     const after = part.after.map((i) => made[i]!.number);
+    const blockers = partBlockers(inherited, after);
     // Also as a line in the body, which the factory reads even if GitHub refuses the link below.
-    const blocked = after.length ? `\n\nBlocked by ${after.map((n) => `#${n}`).join(", ")}` : "";
+    const blocked = blockers.length
+      ? `\n\nBlocked by ${blockers.map((n) => `#${n}`).join(", ")}`
+      : "";
     const url = run(
       "gh",
       [
@@ -49,7 +56,7 @@ export function createParts(
       id,
       `link it under #${parent}`,
     );
-    for (const blocker of after)
+    for (const blocker of blockers)
       link(
         `repos/${repo}/issues/${number}/dependencies/blocked_by`,
         "issue_id",

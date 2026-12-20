@@ -33,6 +33,14 @@ const MARKER = /<!-- lightsout:split parent=(\d+) by=([A-Za-z0-9-]+) -->/;
  * The hidden line on a sub-issue: its parent and the person whose reply asked for the split. Only
  * people who can push, and the Actions bot that wrote it, can edit the body of the bot's issue.
  */
+/**
+ * What a part waits on: the open issues the original waited on (a part of a blocked issue is
+ * blocked too, even the first), then the earlier parts it needs.
+ */
+export function partBlockers(inherited: number[], after: number[]): number[] {
+  return [...new Set([...inherited, ...after])];
+}
+
 export function splitMarker(parent: number, by: string): string {
   return `<!-- lightsout:split parent=${parent} by=${by} -->`;
 }

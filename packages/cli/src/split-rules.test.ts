@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseParts, parseSplitMarker, splitComment, splitMarker } from "./split-rules.ts";
+import {
+  parseParts,
+  parseSplitMarker,
+  partBlockers,
+  splitComment,
+  splitMarker,
+} from "./split-rules.ts";
 
 describe("parseParts", () => {
   const part = (title: string, after: unknown[] = []) => ({
@@ -43,5 +49,14 @@ describe("split marker", () => {
     ]);
     expect(text).toContain("- #41 Set up");
     expect(text).toContain("- #42 Rebuild Card (after #41)");
+  });
+});
+
+describe("partBlockers", () => {
+  it("makes every part wait on what the original waited on, then on earlier parts", () => {
+    expect(partBlockers([30], [])).toEqual([30]);
+    expect(partBlockers([30], [41])).toEqual([30, 41]);
+    expect(partBlockers([], [41, 42])).toEqual([41, 42]);
+    expect(partBlockers([30], [30])).toEqual([30]);
   });
 });

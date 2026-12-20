@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { extractJson } from "./review-format.ts";
 import { specText } from "./issue.ts";
+import { openBlockers } from "./blockers.ts";
 import { createParts } from "./split.ts";
 import { type Part, parseParts, splitComment } from "./split-rules.ts";
 import {
@@ -196,7 +197,14 @@ function split(
   opts: TriageOptions,
   cwd: string,
 ): void {
-  const made = createParts(repo, issue.number, parts, by, cwd);
+  const made = createParts(
+    repo,
+    issue.number,
+    parts,
+    by,
+    cwd,
+    openBlockers(repo, issue.number, issue.body, cwd),
+  );
   upsertComment(
     repo,
     issue.number,
