@@ -1,9 +1,9 @@
-# Checks once a day whether lightsout has a newer commit. If it has, it opens one pull request that
-# moves the pins in every lightsout workflow, for a person to review and merge. GitHub doesn't let
-# the Actions token change workflow files, so the pull request needs an LIGHTSOUT_UPGRADE_TOKEN
+# Checks once a day whether lothal has a newer commit. If it has, it opens one pull request that
+# moves the pins in every lothal workflow, for a person to review and merge. GitHub doesn't let
+# the Actions token change workflow files, so the pull request needs an LOTHAL_UPGRADE_TOKEN
 # secret (a fine-grained token with Contents, Pull requests and Workflows write on this repo).
 # Without it, the check opens an issue that says how to upgrade instead.
-name: lightsout-upgrade
+name: lothal-upgrade
 
 on:
   schedule:
@@ -15,14 +15,14 @@ permissions:
   issues: write
 
 concurrency:
-  group: lightsout-upgrade
+  group: lothal-upgrade
   cancel-in-progress: false
 
 jobs:
   upgrade:
-    uses: mbaljeetsingh/lightsout/.github/workflows/upgrade.yml@<commit sha>
+    uses: lothal-dev/lothal/.github/workflows/upgrade.yml@<commit sha>
     with:
       # The same commit as in "uses:" above. Change both together.
-      lightsout-ref: <commit sha>
+      lothal-ref: <commit sha>
     secrets:
-      upgrade-token: ${{ secrets.LIGHTSOUT_UPGRADE_TOKEN }}
+      upgrade-token: ${{ secrets.LOTHAL_UPGRADE_TOKEN }}

@@ -65,7 +65,7 @@ export function gateDecision(input: GateInput): GateDecision {
 
   // A person with write access approved this exact commit: they have looked, so the rules that
   // only exist to get a person to look (protected files, size, their own change requests) are met.
-  // CI and the lightsout review still have to pass.
+  // CI and the lothal review still have to pass.
   const approved = (input.approvedBy ?? []).length > 0;
   if (!approved && input.peopleWaiting && input.peopleWaiting.length > 0) {
     reasons.push(
@@ -76,7 +76,7 @@ export function gateDecision(input: GateInput): GateDecision {
   else if (input.review.verdict !== "clean") {
     reasons.push(`The review flagged it (${input.review.findings} finding(s)).`);
   }
-  const unchecked = input.requireReviews.filter((reviewer) => reviewer !== "lightsout");
+  const unchecked = input.requireReviews.filter((reviewer) => reviewer !== "lothal");
   if (unchecked.length > 0) {
     reasons.push(
       `factory.yaml asks for a review from ${unchecked.join(", ")}, which the gate can't check yet.`,

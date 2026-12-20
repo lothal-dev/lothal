@@ -1,4 +1,4 @@
-# factory.yaml: one repo's settings for the lightsout factory.
+# factory.yaml: one repo's settings for the Lothal factory.
 # The process is the same everywhere; these are the parts each team chooses.
 
 project:
@@ -77,13 +77,13 @@ gate:
   # made with Actions' own token doesn't start "on: push" workflows, so list the deploy and CI
   # workflows here. Each needs a workflow_dispatch trigger.
   after_merge: []
-  # Reviewers that must finish before any merge. The gate can check "lightsout" (the review-diff
+  # Reviewers that must finish before any merge. The gate can check "lothal" (the review-diff
   # skill, run as a separate agent). It can't check coderabbit, copilot, claude or codex yet:
   # listing one of those sends every PR to a person.
   # The reviewer should not be the builder: a separate session at least, ideally a different vendor.
   require_reviews:
-    - lightsout
-  # Model for the review-diff skill when "lightsout" is listed. Pick a different vendor from build.agent where possible.
+    - lothal
+  # Model for the review-diff skill when "lothal" is listed. Pick a different vendor from build.agent where possible.
   review_agent: claude-code
 
 audit:

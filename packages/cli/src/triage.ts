@@ -208,7 +208,7 @@ function split(
   upsertComment(
     repo,
     issue.number,
-    `${TRIAGE_MARKER}\n## lightsout triage\n\n${splitComment(issue.number, made)}`,
+    `${TRIAGE_MARKER}\n## Lothal triage\n\n${splitComment(issue.number, made)}`,
     cwd,
   );
   setLabel("issue", issue.number, "needs-info", false, cwd);

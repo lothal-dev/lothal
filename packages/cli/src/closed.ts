@@ -102,7 +102,7 @@ function startWaiting(repo: string, closed: number[], cwd: string): void {
     if (waiting.length === 0) return;
     const list = closed.map((n) => `#${n}`).join(", ");
     if (process.env.GITHUB_ACTIONS !== "true") {
-      log(`${waiting.map((n) => `#${n}`).join(", ")} waited on ${list}; run lightsout to build`);
+      log(`${waiting.map((n) => `#${n}`).join(", ")} waited on ${list}; run lothal to build`);
       return;
     }
     run(

@@ -1,7 +1,7 @@
 // Blocked-by between issues: an issue waits until every issue blocking it is closed.
 import { comment, log, run, trustedComments } from "./shared.ts";
 
-const CYCLE_MARKER = "<!-- lightsout-blocked-cycle -->";
+const CYCLE_MARKER = "<!-- lothal-blocked-cycle -->";
 
 /** Issue numbers named on "Blocked by #N" lines (several per line allowed: "Blocked by #3, #4"). */
 export function parseBlockedBy(body: string): number[] {
@@ -108,7 +108,7 @@ export function blockedReason(
         comment(
           "issue",
           n,
-          `## lightsout: blocked in a circle\n\n${chain} each wait for the next, so none of them can be built. Remove one of the blocked-by links.\n${CYCLE_MARKER}`,
+          `## lothal: blocked in a circle\n\n${chain} each wait for the next, so none of them can be built. Remove one of the blocked-by links.\n${CYCLE_MARKER}`,
           cwd,
         );
     } catch (error) {

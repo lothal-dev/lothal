@@ -1,6 +1,6 @@
-# Contributing to lightsout
+# Contributing to Lothal
 
-Thanks for helping. Lightsout is early, so issues that describe a real problem are as useful as code.
+Thanks for helping. Lothal is early, so issues that describe a real problem are as useful as code.
 
 ## Two ways in
 
@@ -13,7 +13,7 @@ Thanks for helping. Lightsout is early, so issues that describe a real problem a
 
 - **CI runs** (`pnpm ready`: format, lint, types and tests). For a first-time contributor, a maintainer may need to approve the run.
 - **No secrets reach it.** GitHub doesn't give secrets to workflows started by a pull request from a fork, so the factory never builds, reviews or merges a fork's pull request by itself.
-- **A maintainer reviews it.** They may also start a lightsout review of it, on their account.
+- **A maintainer reviews it.** They may also start a Lothal review of it, on their account.
 
 ## Issues
 

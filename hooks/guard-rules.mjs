@@ -6,10 +6,10 @@ const PROTECTED = [
   [/^\.github\//, "CI and workflow files"],
   [/^\.claude\//, "Claude Code settings"],
   [/^factory\.yaml$/, "the factory's own config"],
-  [/^\.lightsout-kit\//, "the lightsout kit"],
+  [/^\.lothal-kit\//, "the lothal kit"],
 ];
 // The builder may leave a question or notes for the runner.
-const LIGHTSOUT_ALLOWED = /^\.lightsout\/(question|notes)\.md$/;
+const LOTHAL_ALLOWED = /^\.lothal\/(question|notes)\.md$/;
 
 const COMMANDS = [
   [
@@ -42,8 +42,8 @@ export function blockReason(tool, input, cwd) {
     const rel = (isAbsolute(target) ? relative(cwd, target) : target).replaceAll("\\", "/");
     if (rel.startsWith(".."))
       return `${target} is outside the project. Only change files in the project.`;
-    if (rel.startsWith(".lightsout/") && !LIGHTSOUT_ALLOWED.test(rel))
-      return "Only .lightsout/question.md and .lightsout/notes.md may be written there.";
+    if (rel.startsWith(".lothal/") && !LOTHAL_ALLOWED.test(rel))
+      return "Only .lothal/question.md and .lothal/notes.md may be written there.";
     for (const [re, what] of PROTECTED) {
       if (re.test(rel))
         return `${rel} is ${what}, which the factory doesn't change. Leave it, and say in your final message what change it needs.`;

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 /** After this many identical failures on one issue, the factory stops and asks a person. */
 export const GIVE_UP_AFTER = 3;
 
-const MARKER = /<!-- lightsout-failure: ([0-9a-f]{12})(?: (\S+))? -->/g;
+const MARKER = /<!-- lothal-failure: ([0-9a-f]{12})(?: (\S+))? -->/g;
 
 /**
  * A short fingerprint of a failure. Numbers, hex ids, paths under temp folders and times change
@@ -24,7 +24,7 @@ export function failureFingerprint(step: string, error: string): string {
 
 /** The hidden line a failure comment carries, so a later run can count it. */
 export function failureMarker(fingerprint: string, runLink: string): string {
-  return `<!-- lightsout-failure: ${fingerprint}${runLink ? ` ${runLink}` : ""} -->`;
+  return `<!-- lothal-failure: ${fingerprint}${runLink ? ` ${runLink}` : ""} -->`;
 }
 
 /** Run links of earlier failures with this fingerprint, oldest first, from trusted comments. */

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-**Lightsout**: a software factory kit for small teams. GitHub workflows, agent skills and templates that turn issues into checked pull requests, plus an audit that decides what may merge by itself. See [README.md](README.md).
+**Lothal**: a software factory kit for small teams. GitHub workflows, agent skills and templates that turn issues into checked pull requests, plus an audit that decides what may merge by itself. See [README.md](README.md).
 
 ## Rules
 

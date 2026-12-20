@@ -1,8 +1,10 @@
-# Lightsout
+# Lothal
 
-A software factory for small teams. Lightsout turns GitHub issues into checked pull requests, and earns auto-merge one kind of change at a time from audits of what was merged.
+A software factory for small teams. Lothal turns GitHub issues into checked pull requests, and earns auto-merge one kind of change at a time from audits of what was merged.
 
-> **Status:** early. It runs on [fc-mono](https://github.com/mbaljeetsingh/fc-mono); setup is still by hand.
+Named after Lothal, a planned town of the Indus Valley built around its dockyard and workshops: a place made for making things.
+
+> **Status:** early. It runs on [fc-mono](https://github.com/lothal-dev/fc-mono); setup is still by hand.
 
 ## How it works
 
@@ -17,9 +19,9 @@ A software factory for small teams. Lightsout turns GitHub issues into checked p
 From the repo you want the factory in:
 
 ```bash
-git clone https://github.com/mbaljeetsingh/lightsout ~/.lightsout/kit
-pnpm --dir ~/.lightsout/kit install --prod --ignore-scripts
-node ~/.lightsout/kit/packages/cli/src/cli.ts init --allow-prs
+git clone https://github.com/lothal-dev/lothal ~/.lothal/kit
+pnpm --dir ~/.lothal/kit install --prod --ignore-scripts
+node ~/.lothal/kit/packages/cli/src/cli.ts init --allow-prs
 ```
 
 `init` does the following:
@@ -32,7 +34,7 @@ node ~/.lightsout/kit/packages/cli/src/cli.ts init --allow-prs
 
 Then commit and push the new files.
 
-Lightsout runs in GitHub Actions on your own Claude account, and Claude Code is the only supported agent for now. Forks don't inherit secrets, so each fork sets its own token. The full steps, and which token to use where, are in [docs/setup.md](docs/setup.md).
+Lothal runs in GitHub Actions on your own Claude account, and Claude Code is the only supported agent for now. Forks don't inherit secrets, so each fork sets its own token. The full steps, and which token to use where, are in [docs/setup.md](docs/setup.md).
 
 ## What's in here (planned)
 
@@ -43,7 +45,7 @@ Lightsout runs in GitHub Actions on your own Claude account, and Claude Code is 
 | `templates/`         | Issue form, `factory.yaml`, `AGENTS.md` starter, review config, merge-policy presets |
 | `hooks/`             | The stop hook that runs `ready` before a pull request                                |
 | `prompts/`           | Planner, hidden-test writer, reviewer, scope judge                                   |
-| `packages/cli/`      | `lightsout audit`, then `doctor` and `init`                                          |
+| `packages/cli/`      | `lothal audit`, then `doctor` and `init`                                             |
 | `docs/`              | The setup playbook                                                                   |
 
 ## Contributing

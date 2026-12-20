@@ -18,7 +18,7 @@ const ok: GateInput = {
   checks: [{ name: "ready", conclusion: "SUCCESS" }],
   requiredChecks: ["ready"],
   review: { verdict: "clean", findings: 0 },
-  requireReviews: ["lightsout"],
+  requireReviews: ["lothal"],
   files: ["packages/calc/src/sip.ts"],
   filesComplete: true,
   changedLines: 120,
@@ -109,7 +109,7 @@ describe("gateDecision", () => {
   });
 
   it("waits for a person when factory.yaml asks for a reviewer the gate can't check", () => {
-    const d = gateDecision({ ...ok, requireReviews: ["coderabbit", "lightsout"] });
+    const d = gateDecision({ ...ok, requireReviews: ["coderabbit", "lothal"] });
     expect(d.pass).toBe(false);
     expect(d.reasons[0]).toContain("coderabbit");
   });
@@ -234,7 +234,7 @@ preview:
     expect(config.gateMode).toBe("observe");
     expect(config.neverAuto).toContain("factory.yaml");
     expect(config.maxChangedLines).toBe(200);
-    expect(config.requireReviews).toEqual(["lightsout"]);
+    expect(config.requireReviews).toEqual(["lothal"]);
     expect(config.preview).toBeUndefined();
   });
 
@@ -387,7 +387,7 @@ describe("people waiting", () => {
       checks: [{ name: "ready", conclusion: "SUCCESS" }],
       requiredChecks: ["ready"],
       review: { verdict: "clean" as const, findings: 0 },
-      requireReviews: ["lightsout"],
+      requireReviews: ["lothal"],
       files: ["a.ts"],
       filesComplete: true,
       changedLines: 10,
@@ -417,7 +417,7 @@ describe("a person's approval", () => {
     checks: [{ name: "ready", conclusion: "SUCCESS" }],
     requiredChecks: ["ready"],
     review: { verdict: "clean" as const, findings: 0 },
-    requireReviews: ["lightsout"],
+    requireReviews: ["lothal"],
     files: ["docs/a.md"],
     filesComplete: true,
     changedLines: 500,
@@ -478,13 +478,13 @@ describe("prOwners", () => {
   it("keeps people and drops bots and repeats", () => {
     expect(
       prOwners([
-        { login: "mbaljeetsingh" },
+        { login: "sam" },
         { login: "github-actions[bot]" },
         { login: "Copilot" },
-        { login: "mbaljeetsingh" },
+        { login: "sam" },
         { login: "dana" },
       ]),
-    ).toEqual(["mbaljeetsingh", "dana"]);
+    ).toEqual(["sam", "dana"]);
     expect(prOwners([])).toEqual([]);
   });
 });

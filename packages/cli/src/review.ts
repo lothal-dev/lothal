@@ -267,7 +267,7 @@ function capturePreview(
     .filter(Boolean);
   const pages = previewPages(changed, config.pages, config.pageFrom);
   const links: PreviewLink[] = [];
-  const dir = join(worktree, ".lightsout", "preview");
+  const dir = join(worktree, ".lothal", "preview");
   mkdirSync(dir, { recursive: true });
   const lines = [
     `The deploy preview of this commit is live at ${base}. Phone-width screenshots, taken by the runner:`,
@@ -279,9 +279,7 @@ function capturePreview(
       const text = screenshot(base + page, png, cwd);
       copyFileSync(png, join(runDir, `${name}.png`));
       links.push({ page, url: base + page });
-      lines.push(
-        `- \`${page}\`: read the image .lightsout/preview/${name}.png. Page text: ${text}`,
-      );
+      lines.push(`- \`${page}\`: read the image .lothal/preview/${name}.png. Page text: ${text}`);
     } catch (error) {
       lines.push(
         `- \`${page}\`: couldn't capture (${error instanceof Error ? error.message.split("\n")[0] : String(error)}).`,

@@ -121,7 +121,7 @@ export function fixPr(opts: FixOptions): boolean {
   }
   const review = latestReview(repo, pr.number);
   if (!review) {
-    log(`PR #${pr.number}: no review to answer. Run lightsout review first`);
+    log(`PR #${pr.number}: no review to answer. Run lothal review first`);
     return false;
   }
   const items = fixList(review);
@@ -182,7 +182,7 @@ export function fixPr(opts: FixOptions): boolean {
         "pr",
         pr.number,
         [
-          "## lightsout fix round",
+          "## Lothal fix round",
           "",
           `Answered ${items.length} review finding(s) in ${changes.lines} changed lines. ready passed. A fresh review follows.`,
           "",

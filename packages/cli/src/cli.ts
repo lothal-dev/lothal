@@ -31,29 +31,29 @@ import {
 } from "./shared.ts";
 
 const USAGE = `Usage:
-  lightsout run [options]      Build each open issue labelled "factory", then review, fix and gate its PR
-  lightsout review --pr <n>    Review a PR with a separate, read-only agent
-  --if-unreviewed          review: skip when this commit already has a lightsout review
-  lightsout score-review --set <file>  Review every PR of a known-bug set and score the reviewer
+  lothal run [options]      Build each open issue labelled "factory", then review, fix and gate its PR
+  lothal review --pr <n>    Review a PR with a separate, read-only agent
+  --if-unreviewed          review: skip when this commit already has a lothal review
+  lothal score-review --set <file>  Review every PR of a known-bug set and score the reviewer
   --model a,b              score-review: models to compare on the same PRs and prompt
-  lightsout fix --pr <n>       Answer the latest review's findings on the PR's branch
-  lightsout gate --pr <n>      Merge (auto mode) or label the PR "would-merge" / "needs-person"
-  lightsout triage --issue <n> Check a new issue and ask the author for anything missing
+  lothal fix --pr <n>       Answer the latest review's findings on the PR's branch
+  lothal gate --pr <n>      Merge (auto mode) or label the PR "would-merge" / "needs-person"
+  lothal triage --issue <n> Check a new issue and ask the author for anything missing
                 [--from-reply]  first apply replies from people who can push to the issue body
-  lightsout closed --issue <n> After an issue closes: close a finished split, start issues waiting on it
-  lightsout doctor             Check this repo is ready for the factory (no model usage)
-  lightsout init               Set up this repo: factory.yaml, issue form, workflows, labels; then doctor
+  lothal closed --issue <n> After an issue closes: close a finished split, start issues waiting on it
+  lothal doctor             Check this repo is ready for the factory (no model usage)
+  lothal init               Set up this repo: factory.yaml, issue form, workflows, labels; then doctor
   --force                  init: replace files that already exist
   --allow-prs              init: let GitHub Actions open pull requests on this repo
-  lightsout respond --pr N     Make the changes people with write access asked for on a factory PR
-  lightsout upgrade [--to REF]  Move this repo's workflows to the kit's latest pushed commit (or REF)
+  lothal respond --pr N     Make the changes people with write access asked for on a factory PR
+  lothal upgrade [--to REF]  Move this repo's workflows to the kit's latest pushed commit (or REF)
   --propose                upgrade: then open or update a pull request (or an issue) for it
-  lightsout audit              List merged factory PRs not yet audited, by kind of change
+  lothal audit              List merged factory PRs not yet audited, by kind of change
   --pr <n>                 audit: audit one PR; the gate's verdict and the review stay hidden until your call
   --miss <n> --reason TEXT audit: record a miss found after the merge (revert, rollback, hotfix)
   --summary                audit: audits, misses and clean audits in a row per kind
   --branch-prefix <p>      audit: which merged PRs count (default factory/)
-  lightsout labels             Create the factory's labels, or update their colours and descriptions
+  lothal labels             Create the factory's labels, or update their colours and descriptions
   --skip-ready             doctor: don't run install and ready
 
 run options:
@@ -108,7 +108,7 @@ const { positionals, values } = parseArgs({
 });
 
 function stop(message: string): never {
-  process.stderr.write(`lightsout: ${message}\n\n${USAGE}`);
+  process.stderr.write(`lothal: ${message}\n\n${USAGE}`);
   process.exit(1);
 }
 
@@ -130,7 +130,7 @@ function number(
   kind: "whole" | "amount" = "whole",
   min = 1,
 ): number | undefined {
-  const text = values[name] ?? (name === "job-minutes" ? process.env.LIGHTSOUT_JOB_MINUTES : "");
+  const text = values[name] ?? (name === "job-minutes" ? process.env.LOTHAL_JOB_MINUTES : "");
   if (text === undefined || text === "") return undefined;
   const ok = kind === "whole" ? /^\d+$/.test(text) : /^\d+(\.\d+)?$/.test(text);
   if (!ok || Number(text) < min || (kind === "amount" && Number(text) <= 0))
@@ -207,7 +207,7 @@ if (command === "labels") {
 if (command === "doctor")
   process.exit(doctor({ repoDir, skipReady: values["skip-ready"] }) ? 0 : 1);
 if (
-  process.env.LIGHTSOUT_REQUIRE_TOKEN === "1" &&
+  process.env.LOTHAL_REQUIRE_TOKEN === "1" &&
   !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN &&
   command !== "triage" &&
   command !== "closed"
@@ -218,11 +218,9 @@ if (
   process.exit(1);
 }
 log(`Claude account: ${claudeAccount()}`);
-const jobStarted = Number(process.env.LIGHTSOUT_JOB_STARTED);
+const jobStarted = Number(process.env.LOTHAL_JOB_STARTED);
 // Once per job: later commands in the same job would count the earlier ones' work as setup.
-const setupMark = process.env.RUNNER_TEMP
-  ? `${process.env.RUNNER_TEMP}/lightsout-setup-logged`
-  : "";
+const setupMark = process.env.RUNNER_TEMP ? `${process.env.RUNNER_TEMP}/lothal-setup-logged` : "";
 if (jobStarted && setupMark && !existsSync(setupMark)) {
   log(`setup took ${Math.round(Date.now() / 1000 - jobStarted)}s`);
   writeFileSync(setupMark, "");
@@ -274,7 +272,7 @@ try {
     triageIssue({
       repoDir,
       issue: options.issue!,
-      formOnly: !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN && process.env.LIGHTSOUT_REQUIRE_TOKEN === "1",
+      formOnly: !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN && process.env.LOTHAL_REQUIRE_TOKEN === "1",
       maxBudgetUsd: options.maxBudgetUsd ?? 1,
       model: values.model ?? configModels().triage,
       fromReply: values["from-reply"],
@@ -324,7 +322,7 @@ try {
           comment(
             "pr",
             options.pr!,
-            `## lightsout\n\nCouldn't answer the comments on this PR: ${errorText(error).split("\n")[0]}\n\nComment again with \`@lightsout\` to retry.${process.env.GITHUB_RUN_ID ? ` [Run log](${runUrl()})` : ""}`,
+            `## lothal\n\nCouldn't answer the comments on this PR: ${errorText(error).split("\n")[0]}\n\nComment again with \`@lothal\` to retry.${process.env.GITHUB_RUN_ID ? ` [Run log](${runUrl()})` : ""}`,
             repoDir,
           );
         } catch {

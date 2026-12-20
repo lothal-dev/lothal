@@ -139,7 +139,7 @@ export function respondPr(opts: RespondOptions): boolean {
       "pr",
       pr.number,
       [
-        "## lightsout",
+        "## lothal",
         "",
         `This PR has had ${MAX_RESPOND_ROUNDS} rounds of changes from comments, so the factory stops here. A person finishes it.`,
         respondMarker(upto, round),
@@ -200,7 +200,7 @@ export function respondPr(opts: RespondOptions): boolean {
       "pr",
       pr.number,
       [
-        `## lightsout: answering comments (round ${round} of ${MAX_RESPOND_ROUNDS})`,
+        `## lothal: answering comments (round ${round} of ${MAX_RESPOND_ROUNDS})`,
         "",
         ...requests.map(
           (r, i) =>

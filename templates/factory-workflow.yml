@@ -1,12 +1,12 @@
-# Starts the lightsout factory when a maintainer adds the "factory" label to an issue.
-# The reusable workflow lives in the lightsout repo, pinned to a commit.
+# Starts the lothal factory when a maintainer adds the "factory" label to an issue.
+# The reusable workflow lives in the lothal repo, pinned to a commit.
 name: factory
 
 on:
   issues:
     # closed: a person merged a PR or closed an issue, so issues waiting on it can start.
     types: [labeled, closed]
-  # "@lightsout ..." on a factory PR, or a review of one: the factory makes the changes asked for.
+  # "@lothal ..." on a factory PR, or a review of one: the factory makes the changes asked for.
   issue_comment:
     types: [created]
   pull_request_review:
@@ -51,7 +51,7 @@ jobs:
       || github.event.label.name == 'factory'
       || (github.event_name == 'issues' && github.event.action == 'closed')
       || (github.event_name == 'issue_comment' && github.event.issue.pull_request
-          && contains(github.event.comment.body, '@lightsout')
+          && contains(github.event.comment.body, '@lothal')
           && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
       || (github.event_name == 'pull_request_review'
           && startsWith(github.event.pull_request.head.ref, 'factory/')
@@ -66,18 +66,18 @@ jobs:
     concurrency:
       group: ${{ github.event.action == 'closed' && format('factory-closed-{0}', github.event.issue.number) || github.event.issue.pull_request && format('factory-pr-{0}', github.event.issue.number) || github.event.pull_request && format('factory-pr-{0}', github.event.pull_request.number) || 'factory' }}
       cancel-in-progress: false
-    uses: mbaljeetsingh/lightsout/.github/workflows/factory.yml@<commit sha>
+    uses: lothal-dev/lothal/.github/workflows/factory.yml@<commit sha>
     with:
       # A label builds the whole backlog (issue 0), not just the issue that was labelled: GitHub
       # keeps only one waiting run, so the one that survives must pick up every labelled issue.
       # Dispatch inputs arrive as text; the reusable workflow wants a number.
       issue: ${{ github.event.action == 'closed' && github.event.issue.number || fromJSON(inputs.issue || '0') }}
-      # An approving review re-runs the gate; any other review or an @lightsout comment answers it.
+      # An approving review re-runs the gate; any other review or an @lothal comment answers it.
       mode: ${{ github.event.action == 'closed' && 'closed' || github.event_name == 'issue_comment' && 'respond' || github.event_name == 'pull_request_review' && (github.event.review.state == 'approved' && 'gate' || 'respond') || inputs.mode || 'run' }}
       pr: ${{ github.event.issue.pull_request && github.event.issue.number || github.event.pull_request.number || fromJSON(inputs.pr || '0') }}
       # The same commit as in "uses:" above. GitHub doesn't tell a called workflow which commit of
       # itself is running, so the kit is checked out at this ref. Change both together.
-      lightsout-ref: <commit sha>
+      lothal-ref: <commit sha>
     secrets:
       claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       # Only used when factory.yaml says build.agent or review.agent: copilot.

@@ -3,8 +3,8 @@ import { relative } from "node:path";
 import { defaultBranch, log, repoName, run } from "./shared.ts";
 import { kitRepo, type UpgradeResult } from "./upgrade.ts";
 
-export const UPGRADE_BRANCH = "lightsout/upgrade";
-export const ISSUE_TITLE = "lightsout update available";
+export const UPGRADE_BRANCH = "lothal/upgrade";
+export const ISSUE_TITLE = "lothal update available";
 
 /** The PR or issue text for an upgrade. */
 export function upgradeBody(
@@ -15,11 +15,11 @@ export function upgradeBody(
   const short = (sha?: string) => sha?.slice(0, 7) ?? "?";
   if (result.problem)
     return [
-      `The daily check couldn't move this repo to lightsout ${short(result.target)}:`,
+      `The daily check couldn't move this repo to lothal ${short(result.target)}:`,
       "",
       `> ${result.problem}`,
       "",
-      "Fix that, then run `lightsout upgrade` and commit the result.",
+      "Fix that, then run `lothal upgrade` and commit the result.",
     ].join("\n");
   const compare = result.from
     ? `https://github.com/${kit}/compare/${result.from}...${result.target}`
@@ -29,15 +29,15 @@ export function upgradeBody(
     .filter(Boolean)
     .map((line) => `- ${line}`);
   return [
-    `lightsout has moved from ${short(result.from)} to ${short(result.target)} (${compare}).`,
+    `lothal has moved from ${short(result.from)} to ${short(result.target)} (${compare}).`,
     "",
     lines.length ? lines.join("\n") : "- (no commit list)",
     "",
     via === "pr"
-      ? "This PR moves both pins in each lightsout workflow. It touches `.github/`, so the gate never merges it: check the changes above, then merge it yourself."
+      ? "This PR moves both pins in each lothal workflow. It touches `.github/`, so the gate never merges it: check the changes above, then merge it yourself."
       : [
           "The daily check can't open a pull request: GitHub doesn't let the Actions token change workflow files.",
-          "Either run `lightsout upgrade` and commit the result, or add an `LIGHTSOUT_UPGRADE_TOKEN` secret (a token allowed to change workflows) so the next check opens the PR itself.",
+          "Either run `lothal upgrade` and commit the result, or add an `LOTHAL_UPGRADE_TOKEN` secret (a token allowed to change workflows) so the next check opens the PR itself.",
         ].join(" "),
   ].join("\n");
 }
@@ -54,14 +54,14 @@ export function proposeUpgrade(result: UpgradeResult, cwd: string): void {
     }
     return;
   }
-  const pushToken = process.env.LIGHTSOUT_UPGRADE_TOKEN;
+  const pushToken = process.env.LOTHAL_UPGRADE_TOKEN;
   if (!result.problem && pushToken) {
     // Only the push and the PR use the upgrade token; the issue calls keep the Actions token.
     const withToken = { ...process.env, GH_TOKEN: pushToken };
     const body = upgradeBody(result, kit, "pr");
     run("git", ["checkout", "-B", UPGRADE_BRANCH], cwd);
     run("git", ["add", ...result.files.map((f) => relative(cwd, f))], cwd);
-    run("git", ["commit", "-m", `lightsout: update to ${result.target.slice(0, 7)}`], cwd);
+    run("git", ["commit", "-m", `lothal: update to ${result.target.slice(0, 7)}`], cwd);
     run("git", ["push", "--force", "origin", UPGRADE_BRANCH], cwd, withToken);
     const open = run(
       "gh",
@@ -79,7 +79,7 @@ export function proposeUpgrade(result: UpgradeResult, cwd: string): void {
       ],
       cwd,
     );
-    const title = `lightsout: update to ${result.target.slice(0, 7)}`;
+    const title = `lothal: update to ${result.target.slice(0, 7)}`;
     // With the upgrade token, so the PR starts the project's CI (one by the Actions token wouldn't).
     if (open) run("gh", ["pr", "edit", open, "--title", title, "--body", body], cwd, withToken);
     else

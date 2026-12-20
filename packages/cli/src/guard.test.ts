@@ -14,8 +14,8 @@ describe("guard", () => {
   });
   it("allows normal edits and the question file", () => {
     expect(b("Edit", { file_path: "/w/apps/web/src/home.tsx" })).toBeUndefined();
-    expect(b("Write", { file_path: "/w/.lightsout/question.md" })).toBeUndefined();
-    expect(b("Write", { file_path: "/w/.lightsout/state.json" })).toMatch(/Only/);
+    expect(b("Write", { file_path: "/w/.lothal/question.md" })).toBeUndefined();
+    expect(b("Write", { file_path: "/w/.lothal/state.json" })).toMatch(/Only/);
   });
   it("blocks servers, watch mode, skipped checks, git and remote scripts", () => {
     for (const c of [

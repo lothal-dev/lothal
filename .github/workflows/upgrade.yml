@@ -1,13 +1,13 @@
-# The daily upgrade check as a reusable workflow: compares the project's pin with lightsout's latest
+# The daily upgrade check as a reusable workflow: compares the project's pin with lothal's latest
 # pushed commit. When it has moved, it opens one pull request that moves both pins (with a token
 # that may change workflow files), or one issue saying how to upgrade. It never uses Claude.
-name: lightsout-upgrade
+name: lothal-upgrade
 
 on:
   workflow_call:
     inputs:
-      lightsout-ref:
-        description: The lightsout commit the project pinned. Only needed if GitHub doesn't tell the workflow which commit that is
+      lothal-ref:
+        description: The lothal commit the project pinned. Only needed if GitHub doesn't tell the workflow which commit that is
         required: false
         type: string
         default: ""
@@ -21,48 +21,48 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      # Issues and reading lightsout use the Actions token. It can't push changes to
+      # Issues and reading lothal use the Actions token. It can't push changes to
       # .github/workflows, so only the push and the pull request use the upgrade token.
       GH_TOKEN: ${{ github.token }}
-      LIGHTSOUT_UPGRADE_TOKEN: ${{ secrets.upgrade-token }}
+      LOTHAL_UPGRADE_TOKEN: ${{ secrets.upgrade-token }}
     steps:
-      - name: Find the lightsout version the project pinned
+      - name: Find the lothal version the project pinned
         id: kit
         env:
-          PINNED: ${{ inputs.lightsout-ref || github.job_workflow_sha }}
+          PINNED: ${{ inputs.lothal-ref || github.job_workflow_sha }}
         run: |
           if [ -z "$PINNED" ]; then
-            echo "::error::Can't tell which lightsout commit this project pinned. Pass it to the workflow as lightsout-ref."
+            echo "::error::Can't tell which lothal commit this project pinned. Pass it to the workflow as lothal-ref."
             exit 1
           fi
           echo "ref=$PINNED" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Check out lightsout at the pinned version, with its history
+      - name: Check out lothal at the pinned version, with its history
         # The code that runs is the pinned commit; the history is how it finds newer commits on main.
         uses: actions/checkout@v7
         with:
-          repository: mbaljeetsingh/lightsout
+          repository: lothal-dev/lothal
           ref: ${{ steps.kit.outputs.ref }}
-          path: .lightsout-kit
+          path: .lothal-kit
           fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
-          package_json_file: .lightsout-kit/package.json
+          package_json_file: .lothal-kit/package.json
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .lightsout-kit/.nvmrc
-      - name: Install lightsout's own dependencies
-        working-directory: .lightsout-kit
+          node-version-file: .lothal-kit/.nvmrc
+      - name: Install lothal's own dependencies
+        working-directory: .lothal-kit
         run: pnpm install --prod --frozen-lockfile --ignore-scripts
-      - name: Let git push with the token, as lightsout
+      - name: Let git push with the token, as lothal
         run: |
           git config --global credential.https://github.com.helper ""
           git config --global --add credential.https://github.com.helper "!gh auth git-credential"
-          git config --global user.name "lightsout[bot]"
+          git config --global user.name "lothal[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          echo ".lightsout-kit/" >> .git/info/exclude
-      - name: Check for a newer lightsout and propose it
-        run: node .lightsout-kit/packages/cli/src/cli.ts upgrade --propose
+          echo ".lothal-kit/" >> .git/info/exclude
+      - name: Check for a newer lothal and propose it
+        run: node .lothal-kit/packages/cli/src/cli.ts upgrade --propose

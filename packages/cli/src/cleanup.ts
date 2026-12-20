@@ -101,7 +101,7 @@ export function cleanup(cwd: string): Leftovers {
           String(pr),
           "--delete-branch",
           "--comment",
-          "Closed by lightsout: the issue was closed without this PR.",
+          "Closed by lothal: the issue was closed without this PR.",
         ],
         cwd,
       ),

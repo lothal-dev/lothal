@@ -2,10 +2,10 @@
 // Claude Code Stop hook: run the project's `ready` check before the agent may finish.
 // Fast feedback only. The runner and CI run `ready` again, and they are the real check.
 //
-// Env (set by the lightsout runner; defaults suit interactive use):
-//   LIGHTSOUT_READY_CMD      command to run (default "pnpm ready")
-//   LIGHTSOUT_MAX_FIX_ROUNDS how many times a failure sends the agent back (default 2)
-//   LIGHTSOUT_STATE_DIR      where to keep the round count (default: the OS temp dir, per session)
+// Env (set by the lothal runner; defaults suit interactive use):
+//   LOTHAL_READY_CMD      command to run (default "pnpm ready")
+//   LOTHAL_MAX_FIX_ROUNDS how many times a failure sends the agent back (default 2)
+//   LOTHAL_STATE_DIR      where to keep the round count (default: the OS temp dir, per session)
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,13 +18,13 @@ try {
   // No hook input: run as a plain check.
 }
 
-const cmd = process.env.LIGHTSOUT_READY_CMD || "pnpm ready";
+const cmd = process.env.LOTHAL_READY_CMD || "pnpm ready";
 // Anything that isn't a whole number falls back to 2: a bad value must not mean "send back for ever".
-const maxRounds = /^\d+$/.test(process.env.LIGHTSOUT_MAX_FIX_ROUNDS ?? "")
-  ? Number(process.env.LIGHTSOUT_MAX_FIX_ROUNDS)
+const maxRounds = /^\d+$/.test(process.env.LOTHAL_MAX_FIX_ROUNDS ?? "")
+  ? Number(process.env.LOTHAL_MAX_FIX_ROUNDS)
   : 2;
 const stateDir =
-  process.env.LIGHTSOUT_STATE_DIR || join(tmpdir(), `lightsout-${input.session_id ?? "manual"}`);
+  process.env.LOTHAL_STATE_DIR || join(tmpdir(), `lothal-${input.session_id ?? "manual"}`);
 mkdirSync(stateDir, { recursive: true });
 const statePath = join(stateDir, "stop-hook.json");
 const state = existsSync(statePath)

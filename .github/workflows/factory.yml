@@ -1,7 +1,7 @@
 # The factory as a reusable workflow: build an issue, review, fix once, and let the gate decide.
 # A project calls it from its own workflow (see templates/factory-workflow.yml) when a maintainer
 # adds the factory label. Runs on the project's Claude subscription token.
-name: lightsout
+name: lothal
 
 on:
   workflow_call:
@@ -26,8 +26,8 @@ on:
         required: false
         type: string
         default: ci.yml
-      lightsout-ref:
-        description: The lightsout commit to run. Only needed if GitHub doesn't tell the workflow which commit the project pinned
+      lothal-ref:
+        description: The lothal commit to run. Only needed if GitHub doesn't tell the workflow which commit the project pinned
         required: false
         type: string
         default: ""
@@ -45,32 +45,32 @@ jobs:
     timeout-minutes: 75
     env:
       GH_TOKEN: ${{ github.token }}
-      LIGHTSOUT_CLAUDE_TOKEN: ${{ secrets.claude-token }}
-      LIGHTSOUT_COPILOT_TOKEN: ${{ secrets.copilot-token }}
-      LIGHTSOUT_DISPATCH_CI: ${{ inputs.ci-workflow }}
+      LOTHAL_CLAUDE_TOKEN: ${{ secrets.claude-token }}
+      LOTHAL_COPILOT_TOKEN: ${{ secrets.copilot-token }}
+      LOTHAL_DISPATCH_CI: ${{ inputs.ci-workflow }}
       # Never fall back to another Claude login: no token, no run.
-      LIGHTSOUT_REQUIRE_TOKEN: "1"
+      LOTHAL_REQUIRE_TOKEN: "1"
       # Same as timeout-minutes above: the run stops taking new issues that may not finish in time.
-      LIGHTSOUT_JOB_MINUTES: "75"
+      LOTHAL_JOB_MINUTES: "75"
       VP_GIT_HOOKS: "0"
     steps:
       - name: Note when the job started
-        run: echo "LIGHTSOUT_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        run: echo "LOTHAL_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - name: Refuse to run without the project's Claude token
         if: inputs.mode != 'doctor'
         run: |
-          if [ -z "$LIGHTSOUT_CLAUDE_TOKEN" ]; then
+          if [ -z "$LOTHAL_CLAUDE_TOKEN" ]; then
             echo "::error::Set the CLAUDE_CODE_OAUTH_TOKEN secret (from claude setup-token). Nothing was run."
             exit 1
           fi
-      - name: Find the lightsout version the project pinned
-        # Never fall back to lightsout's main: the gate's code must be the commit the project chose.
+      - name: Find the lothal version the project pinned
+        # Never fall back to lothal's main: the gate's code must be the commit the project chose.
         id: kit
         env:
-          PINNED: ${{ inputs.lightsout-ref || github.job_workflow_sha }}
+          PINNED: ${{ inputs.lothal-ref || github.job_workflow_sha }}
         run: |
           if [ -z "$PINNED" ]; then
-            echo "::error::Can't tell which lightsout commit this project pinned. Pass it to the workflow as lightsout-ref."
+            echo "::error::Can't tell which lothal commit this project pinned. Pass it to the workflow as lothal-ref."
             exit 1
           fi
           echo "ref=$PINNED" >> "$GITHUB_OUTPUT"
@@ -80,12 +80,12 @@ jobs:
           fetch-depth: 0
           # The token stays out of .git/config, where the builder agent could read it.
           persist-credentials: false
-      - name: Check out lightsout at the version the project pinned
+      - name: Check out lothal at the version the project pinned
         uses: actions/checkout@v7
         with:
-          repository: mbaljeetsingh/lightsout
+          repository: lothal-dev/lothal
           ref: ${{ steps.kit.outputs.ref }}
-          path: .lightsout-kit
+          path: .lothal-kit
           persist-credentials: false
       - name: Let the runner's own git commands use the token
         # git asks gh, and gh reads GH_TOKEN. Agent sessions run without GH_TOKEN, so they can't push.
@@ -94,12 +94,12 @@ jobs:
           git config --global --add credential.https://github.com.helper "!gh auth git-credential"
       - uses: pnpm/action-setup@v6
         with:
-          package_json_file: .lightsout-kit/package.json
+          package_json_file: .lothal-kit/package.json
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - name: Install lightsout's own dependencies
-        working-directory: .lightsout-kit
+      - name: Install lothal's own dependencies
+        working-directory: .lothal-kit
         run: pnpm install --prod --frozen-lockfile --ignore-scripts
       - name: What does this project need (deploy previews, Copilot)?
         id: needs
@@ -110,7 +110,7 @@ jobs:
       - name: Refuse to run with Copilot without the project's Copilot token
         if: steps.needs.outputs.copilot == 'true' && (inputs.mode == 'run' || inputs.mode == '')
         run: |
-          if [ -z "$LIGHTSOUT_COPILOT_TOKEN" ]; then
+          if [ -z "$LOTHAL_COPILOT_TOKEN" ]; then
             echo "::error::factory.yaml builds or reviews with Copilot: set the COPILOT_GITHUB_TOKEN secret (a fine-grained token with the Copilot Requests permission). Nothing was run."
             exit 1
           fi
@@ -120,8 +120,8 @@ jobs:
         with:
           path: |
             ~/.npm
-          key: lightsout-tools-${{ runner.os }}-v1-${{ github.run_id }}
-          restore-keys: lightsout-tools-${{ runner.os }}-v1-
+          key: lothal-tools-${{ runner.os }}-v1-${{ github.run_id }}
+          restore-keys: lothal-tools-${{ runner.os }}-v1-
       - name: Install Claude Code
         if: inputs.mode != 'closed'
         # Outside the project: its devEngines may pin another package manager, which npm refuses.
@@ -153,45 +153,45 @@ jobs:
           fi
       - name: Git identity for factory commits
         run: |
-          git config --global user.name "lightsout[bot]"
+          git config --global user.name "lothal[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - name: Check the setup
         if: inputs.mode == 'doctor'
         run: |
-          echo ".lightsout-kit/" >> .git/info/exclude
-          node .lightsout-kit/packages/cli/src/cli.ts doctor
+          echo ".lothal-kit/" >> .git/info/exclude
+          node .lothal-kit/packages/cli/src/cli.ts doctor
       - name: Decide one pull request again
         if: inputs.mode == 'gate'
         run: |
-          echo ".lightsout-kit/" >> .git/info/exclude
-          node .lightsout-kit/packages/cli/src/cli.ts review --pr ${{ inputs.pr }} --post --if-unreviewed
-          node .lightsout-kit/packages/cli/src/cli.ts gate --pr ${{ inputs.pr }}
+          echo ".lothal-kit/" >> .git/info/exclude
+          node .lothal-kit/packages/cli/src/cli.ts review --pr ${{ inputs.pr }} --post --if-unreviewed
+          node .lothal-kit/packages/cli/src/cli.ts gate --pr ${{ inputs.pr }}
       - name: Answer people's comments, then review and gate
         if: inputs.mode == 'respond'
         run: |
-          echo ".lightsout-kit/" >> .git/info/exclude
-          node .lightsout-kit/packages/cli/src/cli.ts respond --pr ${{ inputs.pr }}
-          node .lightsout-kit/packages/cli/src/cli.ts review --pr ${{ inputs.pr }} --post --if-unreviewed
-          node .lightsout-kit/packages/cli/src/cli.ts gate --pr ${{ inputs.pr }}
+          echo ".lothal-kit/" >> .git/info/exclude
+          node .lothal-kit/packages/cli/src/cli.ts respond --pr ${{ inputs.pr }}
+          node .lothal-kit/packages/cli/src/cli.ts review --pr ${{ inputs.pr }} --post --if-unreviewed
+          node .lothal-kit/packages/cli/src/cli.ts gate --pr ${{ inputs.pr }}
       - name: After an issue closed
         if: inputs.mode == 'closed'
         run: |
-          echo ".lightsout-kit/" >> .git/info/exclude
-          node .lightsout-kit/packages/cli/src/cli.ts closed --issue ${{ inputs.issue }}
+          echo ".lothal-kit/" >> .git/info/exclude
+          node .lothal-kit/packages/cli/src/cli.ts closed --issue ${{ inputs.issue }}
       - name: Build, review, fix and gate
         if: inputs.mode == 'run' || inputs.mode == ''
         run: |
-          echo ".lightsout-kit/" >> .git/info/exclude
+          echo ".lothal-kit/" >> .git/info/exclude
           if [ "${{ inputs.issue }}" = "0" ]; then
-            node .lightsout-kit/packages/cli/src/cli.ts run
+            node .lothal-kit/packages/cli/src/cli.ts run
           else
-            node .lightsout-kit/packages/cli/src/cli.ts run --issue ${{ inputs.issue }}
+            node .lothal-kit/packages/cli/src/cli.ts run --issue ${{ inputs.issue }}
           fi
       - name: Keep the run records
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: lightsout-run-${{ github.run_id }}
-          path: ~/.lightsout/
+          name: lothal-run-${{ github.run_id }}
+          path: ~/.lothal/
           include-hidden-files: true
           retention-days: 30

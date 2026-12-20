@@ -19,20 +19,19 @@ import {
   shouldGiveUp,
 } from "./failure-rules.ts";
 
-export const HOME = join(homedir(), ".lightsout");
+export const HOME = join(homedir(), ".lothal");
 const HOOK = resolve(dirname(fileURLToPath(import.meta.url)), "../../../hooks/stop-ready.mjs");
 const GUARD = join(dirname(HOOK), "guard.mjs");
 
 /**
- * The Claude login the factory runs on. A token from `claude setup-token` (in LIGHTSOUT_CLAUDE_TOKEN or
- * ~/.lightsout/claude-token) wins over whatever account this machine's Claude Code is signed in to,
+ * The Claude login the factory runs on. A token from `claude setup-token` (in LOTHAL_CLAUDE_TOKEN or
+ * ~/.lothal/claude-token) wins over whatever account this machine's Claude Code is signed in to,
  * so the factory uses the subscription meant for it. The same token works as the GitHub Actions secret.
  */
 export function claudeEnv(): Record<string, string> {
   const fromFile = join(HOME, "claude-token");
   const raw =
-    process.env.LIGHTSOUT_CLAUDE_TOKEN ||
-    (existsSync(fromFile) ? readFileSync(fromFile, "utf8") : "");
+    process.env.LOTHAL_CLAUDE_TOKEN || (existsSync(fromFile) ? readFileSync(fromFile, "utf8") : "");
   // A token copied from a wrapped terminal line can pick up spaces or line breaks.
   const token = raw.replace(/\s+/g, "");
   return token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {};
@@ -108,7 +107,7 @@ export function run(cmd: string, args: string[], cwd: string, env?: NodeJS.Proce
 }
 
 export function log(message: string): void {
-  process.stdout.write(`lightsout: ${message}\n`);
+  process.stdout.write(`lothal: ${message}\n`);
 }
 
 /** Reads and checks factory.yaml. Throws FactoryConfigError when the file can't be used. */
@@ -347,9 +346,9 @@ export function runClaudeBuilder(
       minutes: limits.maxMinutes,
       saveTo: join(runDir, "agent.json"),
       env: {
-        LIGHTSOUT_READY_CMD: ready,
-        LIGHTSOUT_MAX_FIX_ROUNDS: String(limits.maxFixRounds),
-        LIGHTSOUT_STATE_DIR: runDir,
+        LOTHAL_READY_CMD: ready,
+        LOTHAL_MAX_FIX_ROUNDS: String(limits.maxFixRounds),
+        LOTHAL_STATE_DIR: runDir,
       },
     });
   } catch (error) {
@@ -386,7 +385,7 @@ export function stagedChanges(cwd: string): { files: string[]; lines: number } {
 
 /** Where the runner keeps its checkouts: beside the repo, never inside it. */
 export function worktreePath(repoDir: string, repo: string, name: string): string {
-  return join(dirname(repoDir), ".lightsout-worktrees", `${repo.split("/")[1]}-${name}`);
+  return join(dirname(repoDir), ".lothal-worktrees", `${repo.split("/")[1]}-${name}`);
 }
 
 export function removeWorktree(repoDir: string, path: string): void {
@@ -430,10 +429,10 @@ export function dispatchWorkflow(workflow: string, ref: string, cwd: string): vo
 
 /**
  * Pushes made with GitHub Actions' own token don't start other workflows, so CI wouldn't run on
- * the factory's PRs. When LIGHTSOUT_DISPATCH_CI names the CI workflow, start it on the branch.
+ * the factory's PRs. When LOTHAL_DISPATCH_CI names the CI workflow, start it on the branch.
  */
 export function dispatchCi(branch: string, cwd: string): void {
-  const workflow = process.env.LIGHTSOUT_DISPATCH_CI;
+  const workflow = process.env.LOTHAL_DISPATCH_CI;
   if (workflow) dispatchWorkflow(workflow, branch, cwd);
 }
 
@@ -527,7 +526,7 @@ export function reportFailure(issue: number, step: string, error: unknown, cwd: 
       "issue",
       issue,
       [
-        `## lightsout: ${step} failed`,
+        `## lothal: ${step} failed`,
         "",
         "```",
         errorText(error),

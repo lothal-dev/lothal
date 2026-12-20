@@ -40,10 +40,10 @@ export function runBuilder(
   return runClaudeBuilder(prompt, worktree, ready, runDir, limits);
 }
 
-/** The Copilot token: LIGHTSOUT_COPILOT_TOKEN or ~/.lightsout/copilot-token, without stray spaces. */
+/** The Copilot token: LOTHAL_COPILOT_TOKEN or ~/.lothal/copilot-token, without stray spaces. */
 export function copilotToken(from: NodeJS.ProcessEnv = process.env): string {
   const file = join(HOME, "copilot-token");
-  const raw = from.LIGHTSOUT_COPILOT_TOKEN || (existsSync(file) ? readFileSync(file, "utf8") : "");
+  const raw = from.LOTHAL_COPILOT_TOKEN || (existsSync(file) ? readFileSync(file, "utf8") : "");
   return raw.replace(/\s+/g, "");
 }
 
@@ -64,7 +64,7 @@ export function copilotEnv(
 
 let ghConfig: string | undefined;
 function emptyGhConfig(): string {
-  ghConfig ??= mkdtempSync(join(tmpdir(), "lightsout-gh-"));
+  ghConfig ??= mkdtempSync(join(tmpdir(), "lothal-gh-"));
   return ghConfig;
 }
 
@@ -223,7 +223,7 @@ function runCopilotBuilder(
   limits: AgentLimits,
 ): BuilderReply {
   const token = copilotToken();
-  if (!token && process.env.LIGHTSOUT_REQUIRE_TOKEN === "1") {
+  if (!token && process.env.LOTHAL_REQUIRE_TOKEN === "1") {
     return {
       result: "Copilot authentication: no token. Set the COPILOT_GITHUB_TOKEN secret.",
       isError: true,
@@ -252,7 +252,7 @@ function runCopilotBuilder(
     deadline: Date.now() + limits.maxMinutes * 60 * 1000,
     session,
     check: () => readyCheck(ready, worktree),
-    asked: () => existsSync(join(worktree, ".lightsout", "question.md")),
+    asked: () => existsSync(join(worktree, ".lothal", "question.md")),
   });
   if (rounds > 0) log(`Copilot had ${rounds} fix round(s)`);
   return { ...reply, readyOk };
@@ -279,10 +279,10 @@ export function runCopilotReview(
     };
   for (const path of [".github/copilot-instructions.md", ".github/instructions"])
     rmSync(join(worktree, path), { recursive: true, force: true });
-  mkdirSync(join(worktree, ".lightsout"), { recursive: true });
-  writeFileSync(join(worktree, ".lightsout", "review-task.md"), prompt);
+  mkdirSync(join(worktree, ".lothal"), { recursive: true });
+  writeFileSync(join(worktree, ".lothal", "review-task.md"), prompt);
   const ask =
-    "Your task is in .lightsout/review-task.md. Read the whole file and do what it says. Reply with the JSON object only.";
+    "Your task is in .lothal/review-task.md. Read the whole file and do what it says. Reply with the JSON object only.";
   return copilotSession(
     copilotArgs(ask, { model, readOnly: true }),
     worktree,

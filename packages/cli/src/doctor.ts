@@ -139,13 +139,13 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
       true,
     ),
   );
-  const unchecked = config.requireReviews.filter((reviewer) => reviewer !== "lightsout");
+  const unchecked = config.requireReviews.filter((reviewer) => reviewer !== "lothal");
   if (unchecked.length > 0) {
     checks.push({
       name: "Reviewers",
       ok: false,
       warn: true,
-      detail: `the gate can't check ${unchecked.join(", ")} yet, so every PR will wait for a person. List only "lightsout" under gate.require_reviews to let the gate decide`,
+      detail: `the gate can't check ${unchecked.join(", ")} yet, so every PR will wait for a person. List only "lothal" under gate.require_reviews to let the gate decide`,
     });
   }
   checks.push(
@@ -170,10 +170,10 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
           if (!existsSync(path)) continue;
           const pins = readPins(readFileSync(path, "utf8"));
           const problem = pinProblem(pins);
-          if (problem) throw new Error(`${name}: ${problem}; run lightsout upgrade`);
+          if (problem) throw new Error(`${name}: ${problem}; run lothal upgrade`);
           if (pins.uses[0]) found.push(`${name} ${pins.uses[0].slice(0, 7)}`);
         }
-        return found.join(", ") || "no lightsout workflows";
+        return found.join(", ") || "no lothal workflows";
       },
       true,
     ),
@@ -202,7 +202,7 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
         const token = claudeEnv().CLAUDE_CODE_OAUTH_TOKEN;
         if (!token) {
           throw new Error(
-            "no LIGHTSOUT_CLAUDE_TOKEN or ~/.lightsout/claude-token: runs would use this machine's login",
+            "no LOTHAL_CLAUDE_TOKEN or ~/.lothal/claude-token: runs would use this machine's login",
           );
         }
         return tokenShape(token);
@@ -223,7 +223,7 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
         () => {
           const token = copilotToken();
           if (!token)
-            throw new Error("no LIGHTSOUT_COPILOT_TOKEN: set the COPILOT_GITHUB_TOKEN secret");
+            throw new Error("no LOTHAL_COPILOT_TOKEN: set the COPILOT_GITHUB_TOKEN secret");
           return copilotTokenShape(token);
         },
         !inActions,
@@ -244,7 +244,7 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
       );
     }
   }
-  const ciWorkflow = process.env.LIGHTSOUT_DISPATCH_CI;
+  const ciWorkflow = process.env.LOTHAL_DISPATCH_CI;
   if (ciWorkflow) {
     checks.push(
       attempt("CI can be started by the factory", () => {
@@ -299,8 +299,8 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
   const failed = checks.filter((c) => !c.ok && !c.warn);
   process.stdout.write(
     failed.length === 0
-      ? "lightsout: ready for the factory\n"
-      : `lightsout: ${failed.length} problem(s) to fix\n`,
+      ? "lothal: ready for the factory\n"
+      : `lothal: ${failed.length} problem(s) to fix\n`,
   );
   return failed.length === 0;
 }

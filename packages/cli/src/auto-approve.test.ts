@@ -20,7 +20,7 @@ describe("autoApprover for a part of a split", () => {
     labelledBy: "github-actions",
     author: "github-actions",
     labels: ["factory", "triaged"],
-    body: "### Done when\n\n- x\n\n<!-- lightsout:split parent=29 by=maya -->",
+    body: "### Done when\n\n- x\n\n<!-- lothal:split parent=29 by=maya -->",
   };
   it("counts the person who asked for the split", () => {
     expect(autoApprover(part, "collaborators")).toBe("maya");

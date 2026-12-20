@@ -61,7 +61,7 @@ export interface FactoryConfig {
   neverAuto: string[];
   /** CI checks that must report success before the gate passes a PR. */
   requiredChecks: string[];
-  /** Reviewers that must finish before a merge. The gate can only check "lightsout" so far. */
+  /** Reviewers that must finish before a merge. The gate can only check "lothal" so far. */
   requireReviews: string[];
   /** Workflows to start on the default branch after the gate merges from GitHub Actions. */
   afterMerge: string[];
@@ -253,7 +253,7 @@ export function parseFactoryYaml(text: string): FactoryConfig {
       "gate",
       gate,
       "require_reviews",
-      ["lightsout"],
+      ["lothal"],
       "a list of reviewers",
       isList,
     ),

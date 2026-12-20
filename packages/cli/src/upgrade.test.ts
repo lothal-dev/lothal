@@ -6,9 +6,9 @@ const a = "a".repeat(40);
 const b = "b".repeat(40);
 const wf = (u: string, r: string) => `jobs:
   factory:
-    uses: someone/lightsout/.github/workflows/factory.yml@${u}
+    uses: someone/lothal/.github/workflows/factory.yml@${u}
     with:
-      lightsout-ref: ${r}
+      lothal-ref: ${r}
 `;
 
 describe("pins", () => {
@@ -31,18 +31,18 @@ describe("upgradeBody", () => {
     commits: "bbbbbbb Fix\nccccccc Add",
   };
   it("lists the kit's commits with a compare link", () => {
-    const body = upgradeBody(result, "o/lightsout", "pr");
+    const body = upgradeBody(result, "o/lothal", "pr");
     expect(body).toContain(
-      `https://github.com/o/lightsout/compare/${"a".repeat(40)}...${"b".repeat(40)}`,
+      `https://github.com/o/lothal/compare/${"a".repeat(40)}...${"b".repeat(40)}`,
     );
     expect(body).toContain("- bbbbbbb Fix\n- ccccccc Add");
     expect(body).toMatch(/never merges it/);
   });
   it("says how to get a PR when it can only open an issue", () => {
-    expect(upgradeBody(result, "o/lightsout", "issue")).toMatch(/LIGHTSOUT_UPGRADE_TOKEN/);
+    expect(upgradeBody(result, "o/lothal", "issue")).toMatch(/LOTHAL_UPGRADE_TOKEN/);
   });
   it("reports a problem instead of a list", () => {
-    const body = upgradeBody({ ...result, problem: "its pins disagree" }, "o/lightsout", "issue");
+    const body = upgradeBody({ ...result, problem: "its pins disagree" }, "o/lothal", "issue");
     expect(body).toContain("> its pins disagree");
     expect(body).not.toContain("compare");
   });

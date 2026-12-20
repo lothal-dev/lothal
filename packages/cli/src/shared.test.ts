@@ -11,7 +11,7 @@ describe("agentEnv", () => {
     GITHUB_REPOSITORY: "acme/app",
     GH_TOKEN: "ghs_x",
     GITHUB_TOKEN: "ghs_x",
-    LIGHTSOUT_CLAUDE_TOKEN: "sk-x",
+    LOTHAL_CLAUDE_TOKEN: "sk-x",
     ACTIONS_RUNTIME_TOKEN: "x",
     ACTIONS_CACHE_URL: "https://x",
     NPM_TOKEN: "x",
@@ -24,11 +24,11 @@ describe("agentEnv", () => {
   };
 
   it("keeps the runner's GitHub token and other secrets away from the agent", () => {
-    const env = agentEnv({ LIGHTSOUT_READY_CMD: "pnpm ready" }, runner);
+    const env = agentEnv({ LOTHAL_READY_CMD: "pnpm ready" }, runner);
     for (const name of [
       "GH_TOKEN",
       "GITHUB_TOKEN",
-      "LIGHTSOUT_CLAUDE_TOKEN",
+      "LOTHAL_CLAUDE_TOKEN",
       "ACTIONS_RUNTIME_TOKEN",
       "ACTIONS_CACHE_URL",
       "NPM_TOKEN",
@@ -43,12 +43,12 @@ describe("agentEnv", () => {
   });
 
   it("passes on what a build needs, and the Claude login", () => {
-    const env = agentEnv({ LIGHTSOUT_READY_CMD: "pnpm ready" }, runner);
+    const env = agentEnv({ LOTHAL_READY_CMD: "pnpm ready" }, runner);
     expect(env.PATH).toBe("/usr/bin");
     expect(env.HOME).toBe("/home/runner");
     expect(env.GITHUB_REPOSITORY).toBe("acme/app");
     expect(env.ANTHROPIC_API_KEY).toBe("sk-ant");
-    expect(env.LIGHTSOUT_READY_CMD).toBe("pnpm ready");
+    expect(env.LOTHAL_READY_CMD).toBe("pnpm ready");
     expect(env.GIT_TERMINAL_PROMPT).toBe("0");
   });
 });

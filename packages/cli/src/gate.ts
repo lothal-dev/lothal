@@ -248,7 +248,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
       "pr",
       opts.pr,
       [
-        `## lightsout gate\n\n**Merged by the gate:** ${passed}. It goes into the audit sample.`,
+        `## Lothal gate\n\n**Merged by the gate:** ${passed}. It goes into the audit sample.`,
         ...notes,
       ].join("\n\n"),
       repoDir,
@@ -270,7 +270,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
     comment(
       "pr",
       opts.pr,
-      `## lightsout gate (observe mode)\n\n**Would merge:** ${passed}. A person merges while the gate is in observe mode.${overTo(askOwners(opts.pr, state, repoDir))}`,
+      `## Lothal gate (observe mode)\n\n**Would merge:** ${passed}. A person merges while the gate is in observe mode.${overTo(askOwners(opts.pr, state, repoDir))}`,
       repoDir,
     );
   } else {
@@ -291,7 +291,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
       "pr",
       opts.pr,
       [
-        "## lightsout gate",
+        "## Lothal gate",
         "",
         "**Needs a person:**",
         "",
@@ -351,7 +351,7 @@ function startAfterMerge(workflows: string[], base: string, cwd: string): string
 }
 
 /**
- * The lightsout review of this commit from the PR's comments, for a gate run on a fresh runner
+ * The lothal review of this commit from the PR's comments, for a gate run on a fresh runner
  * that has no local record. Only comments by the factory's own identity count: anyone can comment
  * on a public repo.
  */

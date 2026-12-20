@@ -61,7 +61,7 @@ export const LABELS: FactoryLabel[] = [
   {
     name: "triage",
     color: "c5def5",
-    description: "Ask lightsout to triage this issue",
+    description: "Ask lothal to triage this issue",
     column: null,
   },
 ];

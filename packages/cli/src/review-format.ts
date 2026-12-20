@@ -141,7 +141,7 @@ export function reviewComment(
 ): string {
   const v = verdict(review);
   const lines = [
-    "## lightsout review",
+    "## Lothal review",
     "",
     v === "clean"
       ? "**Verdict: clean.** Every Done-when line is met and nothing was found."
@@ -186,11 +186,11 @@ function cell(text: string): string {
   return text.replaceAll("|", "\\|").replaceAll("\n", " ");
 }
 
-const MARKER = /<!-- lightsout:review sha=([0-9a-f]{40}) verdict=(clean|flag) findings=(\d+) -->/g;
+const MARKER = /<!-- lothal:review sha=([0-9a-f]{40}) verdict=(clean|flag) findings=(\d+) -->/g;
 
 /** A hidden line in the review comment, so a later gate run (a fresh runner) can find the verdict. */
 export function reviewMarker(sha: string, v: "clean" | "flag", findings: number): string {
-  return `<!-- lightsout:review sha=${sha} verdict=${v} findings=${findings} -->`;
+  return `<!-- lothal:review sha=${sha} verdict=${v} findings=${findings} -->`;
 }
 
 /** The verdict a review comment recorded for this exact commit, if it has one. */

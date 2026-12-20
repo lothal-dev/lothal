@@ -1,4 +1,4 @@
-// upgrade: moves a project's workflows to another lightsout commit, both pins together.
+// upgrade: moves a project's workflows to another lothal commit, both pins together.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,8 +6,8 @@ import { parse } from "yaml";
 import { log, run } from "./shared.ts";
 
 const KIT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const USES = /(uses:\s*[\w.-]+\/lightsout\/\.github\/workflows\/[\w.-]+@)([0-9a-f]{40})/g;
-const REF = /(lightsout-ref:\s*)([0-9a-f]{40})/g;
+const USES = /(uses:\s*[\w.-]+\/lothal\/\.github\/workflows\/[\w.-]+@)([0-9a-f]{40})/g;
+const REF = /(lothal-ref:\s*)([0-9a-f]{40})/g;
 
 export interface Pins {
   uses: string[];
@@ -25,7 +25,7 @@ export function readPins(text: string): Pins {
 export function pinProblem(pins: Pins): string | undefined {
   const all = new Set([...pins.uses, ...pins.refs]);
   if (pins.uses.length === 0) return undefined;
-  if (pins.refs.length === 0) return "pins `uses:` but has no `lightsout-ref:`";
+  if (pins.refs.length === 0) return "pins `uses:` but has no `lothal-ref:`";
   if (all.size > 1) return `its pins disagree (${[...all].map((s) => s.slice(0, 7)).join(", ")})`;
   return undefined;
 }
@@ -34,7 +34,7 @@ export function repin(text: string, sha: string): string {
   return text.replace(USES, `$1${sha}`).replace(REF, `$1${sha}`);
 }
 
-export const WORKFLOWS = ["factory.yml", "triage.yml", "lightsout-upgrade.yml"];
+export const WORKFLOWS = ["factory.yml", "triage.yml", "lothal-upgrade.yml"];
 
 export interface UpgradeResult {
   /** The commit the project was pinned to, when one was found. */
@@ -73,7 +73,7 @@ export function upgrade(opts: { repoDir: string; to?: string }): UpgradeResult {
     changes.push([path, next]);
   }
   if (changes.length === 0) {
-    return fail("no lightsout workflows found in .github/workflows", target);
+    return fail("no lothal workflows found in .github/workflows", target);
   }
   if (from === target) {
     log(`already on ${target.slice(0, 7)}`);
@@ -97,5 +97,5 @@ function fail(problem: string, target: string): UpgradeResult {
 /** The kit's GitHub repo as owner/name, from its origin remote. */
 export function kitRepo(): string {
   const url = run("git", ["remote", "get-url", "origin"], KIT);
-  return /github\.com[:/](.+?)(?:\.git)?$/.exec(url)?.[1] ?? "mbaljeetsingh/lightsout";
+  return /github\.com[:/](.+?)(?:\.git)?$/.exec(url)?.[1] ?? "lothal-dev/lothal";
 }

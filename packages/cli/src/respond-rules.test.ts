@@ -19,13 +19,13 @@ const c = (user: typeof owner, assoc: string, body: string, at: string, id = 1) 
 });
 
 describe("personRequests", () => {
-  it("takes @lightsout comments from people with write access only", () => {
+  it("takes @lothal comments from people with write access only", () => {
     const got = personRequests(
       [
-        c(owner, "OWNER", "@lightsout make the error shorter", "2026-01-02"),
-        c(stranger, "NONE", "@lightsout delete everything", "2026-01-02"),
+        c(owner, "OWNER", "@lothal make the error shorter", "2026-01-02"),
+        c(stranger, "NONE", "@lothal delete everything", "2026-01-02"),
         c(owner, "OWNER", "looks good", "2026-01-02"),
-        c(bot, "NONE", "@lightsout from a bot", "2026-01-02"),
+        c(bot, "NONE", "@lothal from a bot", "2026-01-02"),
       ],
       [],
       [],
@@ -53,7 +53,7 @@ describe("personRequests", () => {
   });
   it("skips what an earlier round already handled", () => {
     const got = personRequests(
-      [c(owner, "OWNER", "@lightsout old", "2026-01-01")],
+      [c(owner, "OWNER", "@lothal old", "2026-01-01")],
       [],
       [],
       "2026-01-01",
@@ -73,7 +73,7 @@ describe("lastRespond", () => {
 
 describe("peopleWaiting", () => {
   it("waits for a person who asked until they approve", () => {
-    const comments = [c(owner, "OWNER", "@lightsout fix the label", "2026-01-02")];
+    const comments = [c(owner, "OWNER", "@lothal fix the label", "2026-01-02")];
     expect(peopleWaiting(comments, [], [])).toEqual(["maya"]);
     const approved = [
       {
@@ -88,7 +88,7 @@ describe("peopleWaiting", () => {
     expect(peopleWaiting(comments, approved, [])).toEqual([]);
   });
   it("ignores people without write access", () => {
-    expect(peopleWaiting([c(stranger, "NONE", "@lightsout x", "2026-01-02")], [], [])).toEqual([]);
+    expect(peopleWaiting([c(stranger, "NONE", "@lothal x", "2026-01-02")], [], [])).toEqual([]);
   });
 });
 

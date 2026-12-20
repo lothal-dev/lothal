@@ -27,7 +27,7 @@ export function parseParts(raw: unknown): Part[] {
   return parts;
 }
 
-const MARKER = /<!-- lightsout:split parent=(\d+) by=([A-Za-z0-9-]+) -->/;
+const MARKER = /<!-- lothal:split parent=(\d+) by=([A-Za-z0-9-]+) -->/;
 
 /**
  * The hidden line on a sub-issue: its parent and the person whose reply asked for the split. Only
@@ -42,7 +42,7 @@ export function partBlockers(inherited: number[], after: number[]): number[] {
 }
 
 export function splitMarker(parent: number, by: string): string {
-  return `<!-- lightsout:split parent=${parent} by=${by} -->`;
+  return `<!-- lothal:split parent=${parent} by=${by} -->`;
 }
 
 export function parseSplitMarker(

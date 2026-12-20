@@ -44,7 +44,7 @@ export function isPerson(user: GhUser, association: string): boolean {
   return TRUSTED.has(association) && user.type !== "Bot" && !user.login.endsWith("[bot]");
 }
 
-export const MENTION = /(^|\s)@lightsout\b/i;
+export const MENTION = /(^|\s)@lothal\b/i;
 
 /** Requests after `since` (ISO time), oldest first. */
 export function personRequests(
@@ -88,10 +88,10 @@ export function personRequests(
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 
-const MARKER = /<!-- lightsout:respond upto=(\S+) round=(\d+) -->/;
+const MARKER = /<!-- lothal:respond upto=(\S+) round=(\d+) -->/;
 
 export function respondMarker(upto: string, round: number): string {
-  return `<!-- lightsout:respond upto=${upto} round=${round} -->`;
+  return `<!-- lothal:respond upto=${upto} round=${round} -->`;
 }
 
 /** The last handled request time and round, from the factory's own earlier replies. */

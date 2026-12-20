@@ -1,6 +1,6 @@
-# Setting up lightsout on a repo
+# Setting up Lothal on a repo
 
-Lightsout runs in your repo's GitHub Actions, on **your own** Claude account. It never ships with a token, and a fork never inherits one: GitHub doesn't copy secrets into forks.
+Lothal runs in your repo's GitHub Actions, on **your own** Claude account. It never ships with a token, and a fork never inherits one: GitHub doesn't copy secrets into forks.
 
 ## Starting a new project
 
@@ -9,7 +9,7 @@ For an empty repo, start with the `start-project` skill in your own Claude Code 
 To make the skill available in Claude Code, link it once from the kit:
 
 ```bash
-mkdir -p ~/.claude/skills && ln -s ~/.lightsout/kit/skills/start-project ~/.claude/skills/start-project
+mkdir -p ~/.claude/skills && ln -s ~/.lothal/kit/skills/start-project ~/.claude/skills/start-project
 ```
 
 Then open Claude Code in the new repo and run `/start-project`. To skip the questions, put your answers in `docs/brief.yaml` first, shaped like `skills/start-project/brief.example.yaml`.
@@ -17,17 +17,17 @@ Then open Claude Code in the new repo and run `/start-project`. To skip the ques
 ## 1. Run init
 
 ```bash
-git clone https://github.com/mbaljeetsingh/lightsout ~/.lightsout/kit
-pnpm --dir ~/.lightsout/kit install --prod --ignore-scripts
+git clone https://github.com/lothal-dev/lothal ~/.lothal/kit
+pnpm --dir ~/.lothal/kit install --prod --ignore-scripts
 cd path/to/your-repo
-node ~/.lightsout/kit/packages/cli/src/cli.ts init --allow-prs
+node ~/.lothal/kit/packages/cli/src/cli.ts init --allow-prs
 ```
 
 It writes `factory.yaml`, the issue form and the workflows (it keeps any that exist unless you pass `--force`), creates the labels, prints what's left and runs `doctor`. The steps below are what it automates, plus the token, which only you can create.
 
 ## 2. Add your Claude token
 
-Lightsout uses Claude Code (or [Copilot for building or reviewing](#building-or-reviewing-with-copilot)), with a Claude subscription token (Pro, Max, Team or Enterprise), billed to that plan's Claude Code usage. Claude Console API keys aren't wired into the workflow yet.
+Lothal uses Claude Code (or [Copilot for building or reviewing](#building-or-reviewing-with-copilot)), with a Claude subscription token (Pro, Max, Team or Enterprise), billed to that plan's Claude Code usage. Claude Console API keys aren't wired into the workflow yet.
 
 Run this in a terminal where Claude Code is signed in to the account that should pay:
 
@@ -45,13 +45,13 @@ Then run the factory workflow with **mode: doctor** (Actions tab, then factory, 
 ### Which token is allowed where
 
 - **Your own repos:** your own subscription token is fine. Anthropic's Claude Code docs describe exactly this setup for GitHub Actions.
-- **One token per person:** a subscription token belongs to whoever ran `claude setup-token`. Don't share it across an organisation's repos; Anthropic says to use a Claude Console API key for that, which lightsout doesn't support yet.
+- **One token per person:** a subscription token belongs to whoever ran `claude setup-token`. Don't share it across an organisation's repos; Anthropic says to use a Claude Console API key for that, which Lothal doesn't support yet.
 - **Other people's or customers' repos:** they use their own subscription or API key, never yours. Anthropic doesn't allow routing other people's work through a Pro or Max login.
 - **Usage:** every run counts against the account's Claude Code limits. Pro has the smallest limits, so build one issue at a time at first. A run that hits the limit labels the issue `factory-failed` and says so.
 
 ### Building or reviewing with Copilot
 
-The builder, the reviewer or both can be GitHub Copilot CLI, on your own Copilot plan. Picking a different tool for each is worth it: a reviewer from another vendor doesn't share the builder's blind spots. Fixes and answers to `@lightsout` comments stay on Claude Code, so you still need the Claude token above.
+The builder, the reviewer or both can be GitHub Copilot CLI, on your own Copilot plan. Picking a different tool for each is worth it: a reviewer from another vendor doesn't share the builder's blind spots. Fixes and answers to `@lothal` comments stay on Claude Code, so you still need the Claude token above.
 
 1. In `factory.yaml`, set `agent: copilot` under `build:`, under `review:`, or both. Each step's model is `models.build` or `models.review`, named the way that step's tool names models: for Copilot its full names (for example `gpt-5`). A Claude short name like `sonnet` on a Copilot step is ignored, and Copilot uses its default.
 2. Make a fine-grained personal access token, owned by your personal account (Settings, Developer settings, Fine-grained tokens), with only the **Copilot Requests** permission and no repository access. Classic `ghp_` tokens don't work with Copilot CLI.
@@ -78,7 +78,7 @@ gh api -X PUT repos/<owner>/<repo>/actions/permissions/workflow \
 ## 4. Labels and the board
 
 ```bash
-node path/to/lightsout/packages/cli/src/cli.ts labels
+node path/to/lothal/packages/cli/src/cli.ts labels
 ```
 
 This creates the factory's labels, or updates their colours and descriptions. On a board, they map to the usual columns:
@@ -92,20 +92,20 @@ This creates the factory's labels, or updates their colours and descriptions. On
 | Done        | is closed by the merged pull request                            |
 | Blocked     | has `needs-info` (the author must answer) or `factory-failed`   |
 
-Moving cards on a GitHub Project board to start builds is planned (lightsout#1). For now, adding the label is how a build starts.
+Moving cards on a GitHub Project board to start builds is planned (lothal#1). For now, adding the label is how a build starts.
 
 ## 5. Asking for changes on a pull request
 
 A person with write access can ask for changes in two ways:
 
-- a comment starting with `@lightsout` (for example `@lightsout make the error message shorter`);
+- a comment starting with `@lothal` (for example `@lothal make the error message shorter`);
 - a review with comments, inline or overall.
 
 The builder makes the changes on the same branch and replies with what it did, or why it didn't. Review and the gate then run again.
 
 **A PR someone asked to change waits for that person:** it merges once they approve it, so the gate never merges past them. Approving re-runs the gate.
 
-**An approval from someone with write access, on the latest commit, means a person has looked.** It covers protected files, the size limit and that person's own change requests, and the gate then merges. CI and the lightsout review still have to pass. GitHub's "Approve and run workflows" button isn't an approval: it only lets CI run on a PR the bot opened.
+**An approval from someone with write access, on the latest commit, means a person has looked.** It covers protected files, the size limit and that person's own change requests, and the gate then merges. CI and the Lothal review still have to pass. GitHub's "Approve and run workflows" button isn't an approval: it only lets CI run on a PR the bot opened.
 
 Comments from people without write access are ignored. After 3 rounds the factory stops and leaves the PR to a person.
 
@@ -124,15 +124,15 @@ When one issue needs another built first, mark it blocked by that issue: GitHub'
 
 ## 8. Staying up to date
 
-Each lightsout workflow is pinned to a kit commit, so a change to lightsout reaches your gate only after someone here has seen it. `lightsout upgrade` moves every pin to the kit's latest pushed commit; check the diff, run `ready`, then commit.
+Each lothal workflow is pinned to a kit commit, so a change to lothal reaches your gate only after someone here has seen it. `lothal upgrade` moves every pin to the kit's latest pushed commit; check the diff, run `ready`, then commit.
 
-`init` also writes `lightsout-upgrade.yml`, which checks once a day (or when you run it by hand). When lightsout has moved on:
+`init` also writes `lothal-upgrade.yml`, which checks once a day (or when you run it by hand). When lothal has moved on:
 
-- **With an `LIGHTSOUT_UPGRADE_TOKEN` secret**, it opens one pull request, `lightsout/upgrade`, that moves the pins and lists the kit's commits since the old ones. Later checks update that same PR. GitHub doesn't let the Actions token change workflow files, so this needs its own token: a fine-grained token for this repo with Contents, Pull requests and Workflows set to write. A PR opened with it also starts your CI, which one opened by the Actions token wouldn't.
-- **Without it**, it opens one issue, "lightsout update available", with the same list and the command to run.
+- **With an `LOTHAL_UPGRADE_TOKEN` secret**, it opens one pull request, `lothal/upgrade`, that moves the pins and lists the kit's commits since the old ones. Later checks update that same PR. GitHub doesn't let the Actions token change workflow files, so this needs its own token: a fine-grained token for this repo with Contents, Pull requests and Workflows set to write. A PR opened with it also starts your CI, which one opened by the Actions token wouldn't.
+- **Without it**, it opens one issue, "Lothal update available", with the same list and the command to run.
 
 The PR touches `.github/`, so the gate never merges it: a person does.
 
 ## 9. Scoring the reviewer
 
-To find out how often the reviewer catches real bugs, and whether a cheaper model would do, list merged PRs whose defects you already know in `evals/known-bugs.json` (see [the example](../evals/example-known-bugs.json); mark a PR with no defects `"clean": true`). `lightsout score-review --set evals/known-bugs.json --model <current>,<cheaper>` reviews every PR with each model, using the same prompt, without posting anything. It prints caught, missed and false alarms per model, and saves the result in the run records. Each review costs as much as a normal one, so run it in Actions on the project's own token: for example, a `workflow_dispatch` job that runs it the way the factory workflow runs `lightsout review`.
+To find out how often the reviewer catches real bugs, and whether a cheaper model would do, list merged PRs whose defects you already know in `evals/known-bugs.json` (see [the example](../evals/example-known-bugs.json); mark a PR with no defects `"clean": true`). `lothal score-review --set evals/known-bugs.json --model <current>,<cheaper>` reviews every PR with each model, using the same prompt, without posting anything. It prints caught, missed and false alarms per model, and saves the result in the run records. Each review costs as much as a normal one, so run it in Actions on the project's own token: for example, a `workflow_dispatch` job that runs it the way the factory workflow runs `lothal review`.

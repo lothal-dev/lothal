@@ -34,7 +34,7 @@ export function guessCommands(
   return { install, ready };
 }
 
-/** The commit of the lightsout checkout this command runs from: projects pin to it. */
+/** The commit of the lothal checkout this command runs from: projects pin to it. */
 function kitCommit(): string {
   const sha = run("git", ["rev-parse", "HEAD"], KIT);
   const dirty = run(
@@ -44,7 +44,7 @@ function kitCommit(): string {
   );
   if (dirty)
     log(
-      "warning: this lightsout checkout has local changes; the project will pin the last commit, not them",
+      "warning: this lothal checkout has local changes; the project will pin the last commit, not them",
     );
   return sha;
 }
@@ -114,7 +114,7 @@ export function init(opts: InitOptions): boolean {
     skipped,
   );
   writeFile(
-    join(cwd, ".github", "workflows", "lightsout-upgrade.yml"),
+    join(cwd, ".github", "workflows", "lothal-upgrade.yml"),
     pin(template("upgrade-workflow.yml")),
     opts.force,
     written,

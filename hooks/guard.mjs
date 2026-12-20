@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Claude Code PreToolUse hook: blocks what the builder may not do and says what to do instead.
-// Each block is logged to LIGHTSOUT_STATE_DIR/blocked.jsonl for the run record.
+// Each block is logged to LOTHAL_STATE_DIR/blocked.jsonl for the run record.
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { blockReason } from "./guard-rules.mjs";
@@ -13,10 +13,10 @@ try {
 }
 const reason = blockReason(input.tool_name, input.tool_input, input.cwd || process.cwd());
 if (!reason) process.exit(0);
-if (process.env.LIGHTSOUT_STATE_DIR) {
+if (process.env.LOTHAL_STATE_DIR) {
   try {
     appendFileSync(
-      join(process.env.LIGHTSOUT_STATE_DIR, "blocked.jsonl"),
+      join(process.env.LOTHAL_STATE_DIR, "blocked.jsonl"),
       JSON.stringify({ tool: input.tool_name, input: input.tool_input, reason }) + "\n",
     );
   } catch {
@@ -28,7 +28,7 @@ process.stdout.write(
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: `Blocked by lightsout: ${reason}`,
+      permissionDecisionReason: `Blocked by lothal: ${reason}`,
     },
   }),
 );

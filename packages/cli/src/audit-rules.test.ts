@@ -38,9 +38,9 @@ describe("audit record", () => {
   it("round-trips through the comment", () => {
     const e = entry(4, "clean", "2026-12-01T00:00:00Z");
     expect(parseAuditMarker(auditComment(e))).toEqual(e);
-    expect(parseAuditMarker("<!-- lightsout-audit: {nope} -->")).toBeUndefined();
+    expect(parseAuditMarker("<!-- lothal-audit: {nope} -->")).toBeUndefined();
     expect(
-      parseAuditMarker(`<!-- lightsout-audit: ${JSON.stringify({ ...e, call: "fine" })} -->`),
+      parseAuditMarker(`<!-- lothal-audit: ${JSON.stringify({ ...e, call: "fine" })} -->`),
     ).toBeUndefined();
   });
 

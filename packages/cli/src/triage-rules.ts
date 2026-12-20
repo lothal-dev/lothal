@@ -41,7 +41,7 @@ export interface Triage {
   kind: string;
 }
 
-export const TRIAGE_MARKER = "<!-- lightsout:triage -->";
+export const TRIAGE_MARKER = "<!-- lothal:triage -->";
 
 export function triageComment(result: {
   form: FormCheck;
@@ -51,7 +51,7 @@ export function triageComment(result: {
   /** What triage changed in the issue from a reply. */
   changes?: string[];
 }): string {
-  const lines = [TRIAGE_MARKER, "## lightsout triage", ""];
+  const lines = [TRIAGE_MARKER, "## Lothal triage", ""];
   if (!result.form.ok) {
     lines.push(
       "**Not ready yet.** Before the factory can build this:",

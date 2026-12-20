@@ -52,8 +52,8 @@ describe("copilot command line and environment", () => {
       GITHUB_TOKEN: "ghs_x",
       CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat",
       ANTHROPIC_API_KEY: "sk-ant-api",
-      LIGHTSOUT_CLAUDE_TOKEN: "sk-ant-oat",
-      LIGHTSOUT_COPILOT_TOKEN: "github_pat_x",
+      LOTHAL_CLAUDE_TOKEN: "sk-ant-oat",
+      LOTHAL_COPILOT_TOKEN: "github_pat_x",
       NPM_TOKEN: "x",
     };
     const env = copilotEnv(copilotToken(runner), runner);
@@ -61,14 +61,14 @@ describe("copilot command line and environment", () => {
     expect(env.PATH).toBe("/usr/bin");
     expect(env.GIT_TERMINAL_PROMPT).toBe("0");
     // No gh login to fall back on.
-    expect(env.GH_CONFIG_DIR).toMatch(/lightsout-gh-/);
+    expect(env.GH_CONFIG_DIR).toMatch(/lothal-gh-/);
     for (const name of [
       "GH_TOKEN",
       "GITHUB_TOKEN",
       "CLAUDE_CODE_OAUTH_TOKEN",
       "ANTHROPIC_API_KEY",
-      "LIGHTSOUT_CLAUDE_TOKEN",
-      "LIGHTSOUT_COPILOT_TOKEN",
+      "LOTHAL_CLAUDE_TOKEN",
+      "LOTHAL_COPILOT_TOKEN",
       "NPM_TOKEN",
     ]) {
       expect(env[name], name).toBeUndefined();
@@ -76,17 +76,15 @@ describe("copilot command line and environment", () => {
   });
 
   it("removes line breaks from a pasted token", () => {
-    expect(copilotToken({ LIGHTSOUT_COPILOT_TOKEN: " github_pat_\nab c\n" })).toBe(
-      "github_pat_abc",
-    );
+    expect(copilotToken({ LOTHAL_COPILOT_TOKEN: " github_pat_\nab c\n" })).toBe("github_pat_abc");
   });
 
   it("runs the ready check between sessions without secrets", () => {
     const env = readyEnv({
       PATH: "/usr/bin",
       GH_TOKEN: "ghs_x",
-      LIGHTSOUT_CLAUDE_TOKEN: "sk-ant-oat",
-      LIGHTSOUT_COPILOT_TOKEN: "github_pat_x",
+      LOTHAL_CLAUDE_TOKEN: "sk-ant-oat",
+      LOTHAL_COPILOT_TOKEN: "github_pat_x",
       COPILOT_GITHUB_TOKEN: "github_pat_x",
     });
     expect(env).toEqual({ PATH: "/usr/bin", GIT_TERMINAL_PROMPT: "0" });

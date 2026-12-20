@@ -217,7 +217,7 @@ function buildIssue(
     });
 
     // The builder may stop and ask instead of guessing.
-    const questionPath = join(worktree, ".lightsout", "question.md");
+    const questionPath = join(worktree, ".lothal", "question.md");
     if (existsSync(questionPath)) {
       const question = readFileSync(questionPath, "utf8").trim();
       ensureLabel(
@@ -234,7 +234,7 @@ function buildIssue(
       comment(
         "issue",
         n,
-        `## lightsout has a question\n\n${question}\n\nAnswer by editing the issue, then add the \`${opts.label}\` label again.`,
+        `## Lothal has a question\n\n${question}\n\nAnswer by editing the issue, then add the \`${opts.label}\` label again.`,
         repoDir,
       );
       log(`#${n}: the builder asked a question instead of building`);
@@ -320,7 +320,7 @@ function buildIssue(
         comment(
           "pr",
           opened.pr,
-          `lightsout couldn't start CI on this branch, so the gate will ask for a person.\n\n\`\`\`\n${errorText(error)}\n\`\`\``,
+          `lothal couldn't start CI on this branch, so the gate will ask for a person.\n\n\`\`\`\n${errorText(error)}\n\`\`\``,
           repoDir,
         );
       }
@@ -539,7 +539,7 @@ function pauseIssue(n: number, reason: string, cwd: string): void {
         "issue",
         n,
         [
-          "## lightsout: paused",
+          "## lothal: paused",
           "",
           reason,
           "",

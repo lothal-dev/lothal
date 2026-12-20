@@ -1,4 +1,4 @@
-// lightsout audit: audit merged PRs with the gate's verdict hidden until your call is recorded.
+// lothal audit: audit merged PRs with the gate's verdict hidden until your call is recorded.
 import { createInterface } from "node:readline/promises";
 import {
   auditComment,
@@ -63,7 +63,7 @@ export async function audit(opts: AuditOptions): Promise<boolean> {
     process.stdout.write(`\n${kind}\n`);
     for (const pr of prs) process.stdout.write(`  #${pr.number} ${pr.title}\n`);
   }
-  if (due.length) log(`audit one with: lightsout audit --pr <n>`);
+  if (due.length) log(`audit one with: lothal audit --pr <n>`);
   return true;
 }
 
@@ -136,7 +136,7 @@ function auditsOf(repo: string, pr: number, cwd: string): AuditEntry[] {
     .filter(Boolean)
     .map((line) => JSON.parse(line) as { author: string; body: string });
   return lines
-    .filter((c) => c.body.includes("lightsout-audit:") && canWrite(repo, c.author, cwd))
+    .filter((c) => c.body.includes("lothal-audit:") && canWrite(repo, c.author, cwd))
     .map((c) => parseAuditMarker(c.body))
     .filter((e): e is AuditEntry => e !== undefined && e.pr === pr);
 }
@@ -232,7 +232,7 @@ async function auditOne(
       "api",
       `repos/${repo}/issues/${pr}/comments?per_page=100`,
       "--jq",
-      '[.[] | select(.body | startswith("## lightsout review"))] | last | .body // ""',
+      '[.[] | select(.body | startswith("## Lothal review"))] | last | .body // ""',
     ],
     cwd,
   );

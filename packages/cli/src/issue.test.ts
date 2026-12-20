@@ -115,7 +115,7 @@ describe("approvalProblem", () => {
 
 describe("linkedIssue", () => {
   it("reads the issue a PR fixes", () => {
-    expect(linkedIssue("Fixes #7\n\nBuilt by the lightsout factory.")).toBe(7);
+    expect(linkedIssue("Fixes #7\n\nBuilt by the lothal factory.")).toBe(7);
     expect(linkedIssue("closes #12")).toBe(12);
     expect(linkedIssue("No link here")).toBe(0);
     expect(linkedIssue(null)).toBe(0);

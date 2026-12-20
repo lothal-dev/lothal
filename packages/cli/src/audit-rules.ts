@@ -34,11 +34,11 @@ export function kindsOf(files: string[], kinds: Record<string, string[]>): strin
   return [...found].sort();
 }
 
-const MARKER = /<!-- lightsout-audit: (\{.*?\}) -->/;
+const MARKER = /<!-- lothal-audit: (\{.*?\}) -->/;
 
 /** The hidden line an audit comment carries, so any later run can rebuild the record. */
 export function auditMarker(entry: AuditEntry): string {
-  return `<!-- lightsout-audit: ${JSON.stringify(entry)} -->`;
+  return `<!-- lothal-audit: ${JSON.stringify(entry)} -->`;
 }
 
 export function parseAuditMarker(body: string): AuditEntry | undefined {
@@ -88,7 +88,7 @@ export function auditComment(entry: AuditEntry): string {
         ? "Defect a careful reviewer would have blocked"
         : "Miss found after the merge";
   return [
-    `## lightsout audit: ${what}`,
+    `## Lothal audit: ${what}`,
     "",
     `Kinds: ${entry.kinds.join(", ")}. By ${entry.auditor}.`,
     "",

@@ -1,13 +1,13 @@
 ---
 name: start-project
-description: Set up a new project for the factory, or write the missing docs for an existing one. Asks a few plain questions, uses the stack the person chooses (suggesting one only if they leave it open), runs that stack's official scaffolder, then writes AGENTS.md, the PRD, design and architecture docs, and runs lightsout init. Use when someone starts a new repo for the factory, or an existing repo has no AGENTS.md or DESIGN.md.
+description: Set up a new project for the factory, or write the missing docs for an existing one. Asks a few plain questions, uses the stack the person chooses (suggesting one only if they leave it open), runs that stack's official scaffolder, then writes AGENTS.md, the PRD, design and architecture docs, and runs lothal init. Use when someone starts a new repo for the factory, or an existing repo has no AGENTS.md or DESIGN.md.
 ---
 
 # Start a project for the factory
 
 On an empty repo the factory has nothing to copy, so the first builds guess the stack, structure and look, and every later build follows whatever the first one guessed. Your job is to settle those choices with the person first, in writing, and leave them a repo the factory can build on.
 
-**Split the work by who needs to think.** Creating files is the scaffolder's job: run the stack's official tool, never write a project skeleton by hand. Choices and writing that need judgement are yours, with the person deciding. lightsout itself only adds the factory around the result (`lightsout init`).
+**Split the work by who needs to think.** Creating files is the scaffolder's job: run the stack's official tool, never write a project skeleton by hand. Choices and writing that need judgement are yours, with the person deciding. lothal itself only adds the factory around the result (`lothal init`).
 
 ## 1. Look at the repo
 
@@ -57,7 +57,7 @@ Build the first feature from the brief with the person watching, as the referenc
 
 ## 7. Add the factory
 
-- Run `lightsout init` (from the kit: `node ~/.lightsout/kit/packages/cli/src/cli.ts init`). It's a plain command: it writes `factory.yaml`, the issue form and the workflows, and makes the labels.
+- Run `lothal init` (from the kit: `node ~/.lothal/kit/packages/cli/src/cli.ts init`). It's a plain command: it writes `factory.yaml`, the issue form and the workflows, and makes the labels.
 - In `factory.yaml`, check `project.install` and `project.ready` match the stack. Add `docs/DESIGN.md`, `docs/ARCHITECTURE.md` and the tokens file to `gate.never_auto`, so agents follow them but never change them without a person. Set `audit.kinds` to 5 to 8 coarse kinds from the folders.
 - Run `ready` once more.
 

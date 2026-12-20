@@ -1,7 +1,7 @@
 # Triage as a reusable workflow: checks a new or edited issue and asks the author for anything
 # missing. A reply from someone who can push, on an issue it found not ready, is applied to the
 # issue body first. Never starts a build. Without a Claude token it runs the free form check only.
-name: lightsout-triage
+name: lothal-triage
 
 on:
   workflow_call:
@@ -14,8 +14,8 @@ on:
         required: false
         type: boolean
         default: false
-      lightsout-ref:
-        description: The lightsout commit to run. Only needed if GitHub doesn't tell the workflow which commit the project pinned
+      lothal-ref:
+        description: The lothal commit to run. Only needed if GitHub doesn't tell the workflow which commit the project pinned
         required: false
         type: string
         default: ""
@@ -29,17 +29,17 @@ jobs:
     timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
-      LIGHTSOUT_CLAUDE_TOKEN: ${{ secrets.claude-token }}
-      LIGHTSOUT_REQUIRE_TOKEN: "1"
+      LOTHAL_CLAUDE_TOKEN: ${{ secrets.claude-token }}
+      LOTHAL_REQUIRE_TOKEN: "1"
     steps:
-      - name: Find the lightsout version the project pinned
-        # Never fall back to lightsout's main: run the commit the project chose.
+      - name: Find the lothal version the project pinned
+        # Never fall back to lothal's main: run the commit the project chose.
         id: kit
         env:
-          PINNED: ${{ inputs.lightsout-ref || github.job_workflow_sha }}
+          PINNED: ${{ inputs.lothal-ref || github.job_workflow_sha }}
         run: |
           if [ -z "$PINNED" ]; then
-            echo "::error::Can't tell which lightsout commit this project pinned. Pass it to the workflow as lightsout-ref."
+            echo "::error::Can't tell which lothal commit this project pinned. Pass it to the workflow as lothal-ref."
             exit 1
           fi
           echo "ref=$PINNED" >> "$GITHUB_OUTPUT"
@@ -48,31 +48,31 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          repository: mbaljeetsingh/lightsout
+          repository: lothal-dev/lothal
           ref: ${{ steps.kit.outputs.ref }}
-          path: .lightsout-kit
+          path: .lothal-kit
           persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
-          package_json_file: .lightsout-kit/package.json
+          package_json_file: .lothal-kit/package.json
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .lightsout-kit/.nvmrc
-      - name: Install lightsout's own dependencies
-        working-directory: .lightsout-kit
+          node-version-file: .lothal-kit/.nvmrc
+      - name: Install lothal's own dependencies
+        working-directory: .lothal-kit
         run: pnpm install --prod --frozen-lockfile --ignore-scripts
       - name: Cache Claude Code
-        if: env.LIGHTSOUT_CLAUDE_TOKEN != ''
+        if: env.LOTHAL_CLAUDE_TOKEN != ''
         uses: actions/cache@v5
         with:
           path: ~/.npm
-          key: lightsout-tools-${{ runner.os }}-v1-${{ github.run_id }}
-          restore-keys: lightsout-tools-${{ runner.os }}-v1-
+          key: lothal-tools-${{ runner.os }}-v1-${{ github.run_id }}
+          restore-keys: lothal-tools-${{ runner.os }}-v1-
       - name: Install Claude Code
-        if: env.LIGHTSOUT_CLAUDE_TOKEN != ''
+        if: env.LOTHAL_CLAUDE_TOKEN != ''
         working-directory: ${{ runner.temp }}
         run: npm install -g --prefer-offline --no-audit --no-fund --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
       - name: Triage
         env:
           FROM_REPLY: ${{ inputs.from-reply && '--from-reply' || '' }}
-        run: node .lightsout-kit/packages/cli/src/cli.ts triage --issue ${{ inputs.issue }} $FROM_REPLY
+        run: node .lothal-kit/packages/cli/src/cli.ts triage --issue ${{ inputs.issue }} $FROM_REPLY

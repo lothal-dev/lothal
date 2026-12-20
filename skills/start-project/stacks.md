@@ -4,18 +4,18 @@
 preference, and even then they can change any part. When they name a stack, scaffold that one with
 its own official tool, whether it's listed here or not.
 
-Each row names the stack's **own scaffolder**: lightsout doesn't generate projects, it runs the
+Each row names the stack's **own scaffolder**: Lothal doesn't generate projects, it runs the
 official tool and then adds the factory around it. These are stacks agents handle well: typed,
 popular (lots of examples to learn from), fast tests, and one command to boot.
 
-"Factory builds it" says whether lightsout's GitHub Actions workflow can build it today. It sets up
+"Factory builds it" says whether Lothal's GitHub Actions workflow can build it today. It sets up
 Node only until issue #24 (other toolchains) lands, so other stacks can be scaffolded and used
 locally, but the factory can't build their issues in Actions yet.
 
 **Vite+ for the suggestions it covers.** When suggesting one of these stacks, scaffold with [Vite+](https://viteplus.dev) (`vp create`):
 it hands off to the official scaffolder (create-vue, create-vite, create-nuxt, create-next-app) and
 adds one toolchain for format, lint, type checks and tests (`vp check`, `vp test`), which is also
-what lightsout itself uses. Use `vp` if it's installed, otherwise `pnpm dlx vite-plus`. Always pass
+what Lothal itself uses. Use `vp` if it's installed, otherwise `pnpm dlx vite-plus`. Always pass
 `--no-interactive --package-manager <their choice, or pnpm> --no-git --no-agent` (this skill writes `AGENTS.md`
 itself), plus `--directory <dir>`.
 

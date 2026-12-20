@@ -1,4 +1,4 @@
-// lightsout score-review: runs the reviewer on every PR of a known-bug set, per model, and scores it.
+// lothal score-review: runs the reviewer on every PR of a known-bug set, per model, and scores it.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { reviewPr } from "./review.ts";
