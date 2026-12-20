@@ -11,7 +11,7 @@ import {
   buildModel,
   modelFor,
 } from "./config.ts";
-import { botRunAction, gateDecision, type GateInput, mergeChecks } from "./gate-rules.ts";
+import { botRunAction, gateDecision, type GateInput, mergeChecks, prOwners } from "./gate-rules.ts";
 
 const ok: GateInput = {
   isDraft: false,
@@ -471,5 +471,20 @@ describe("review.agent and models per agent", () => {
     expect(modelFor("copilot", "gpt-5")).toBe("gpt-5");
     expect(modelFor("claude-code", "sonnet")).toBe("sonnet");
     expect(modelFor("copilot", undefined)).toBeUndefined();
+  });
+});
+
+describe("prOwners", () => {
+  it("keeps people and drops bots and repeats", () => {
+    expect(
+      prOwners([
+        { login: "mbaljeetsingh" },
+        { login: "github-actions[bot]" },
+        { login: "Copilot" },
+        { login: "mbaljeetsingh" },
+        { login: "dana" },
+      ]),
+    ).toEqual(["mbaljeetsingh", "dana"]);
+    expect(prOwners([])).toEqual([]);
   });
 });

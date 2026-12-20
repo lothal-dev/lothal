@@ -165,7 +165,12 @@ interface Context {
  * Builds one issue and opens its pull request. Returns nothing when the issue was skipped or
  * the build ended without a PR; throws when a step failed.
  */
-function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened | undefined {
+function buildIssue(
+  ctx: Context,
+  issue: IssueData,
+  doneWhen: string[],
+  owner: string,
+): Opened | undefined {
   const { opts, repoDir, repo, base } = ctx;
   const n = issue.number;
   const branch = branchName(n);
@@ -299,6 +304,13 @@ function buildIssue(ctx: Context, issue: IssueData, doneWhen: string[]): Opened 
       prUrl = run("gh", prArgs, worktree);
       opened = { issue: n, pr: Number(prUrl.split("/").at(-1)), draft: !readyOk };
       log(`#${n}: opened ${prUrl}${readyOk ? "" : " as a draft, because ready failed"}`);
+      // The person who approved the issue owns the PR: the gate asks them when it needs a person.
+      try {
+        run("gh", ["pr", "edit", String(opened.pr), "--add-assignee", owner], worktree);
+        log(`#${n}: assigned to ${owner}`);
+      } catch (error) {
+        log(`#${n}: couldn't assign the PR to ${owner}: ${errorText(error).split("\n")[0]}`);
+      }
       comment("issue", n, `Built: ${prUrl}. Review and the gate follow.`, repoDir);
       // After the PR exists: if CI can't be started, the PR is still there for a person to see.
       try {
@@ -456,7 +468,7 @@ export function runLocal(opts: RunOptions): Opened[] {
       // An earlier run opened the PR and was stopped before the gate: carry on from there.
       const pr = existing
         ? { issue: n, pr: existing.pr, draft: existing.draft }
-        : buildIssue(ctx, issue, doneWhen);
+        : buildIssue(ctx, issue, doneWhen, approver);
       if (existing) log(`#${n}: pull request #${existing.pr} was never gated, carrying on with it`);
       if (pr) {
         opened.push(pr);

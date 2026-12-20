@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { isTestFile } from "./config.ts";
 import {
   botRunAction,
+  prOwners,
   gateDecision,
   isCheck,
   mergeChecks,
@@ -43,6 +44,7 @@ interface PrState {
   baseRefName: string;
   body: string;
   changedFiles: number;
+  assignees: { login: string }[];
   /** Filled in from the commit API: checks the PR rollup misses. */
   commitCheckRuns?: CommitCheckRun[];
   commitStatuses?: CommitStatus[];
@@ -102,7 +104,7 @@ function prRollup(pr: number, cwd: string): PrState {
         "view",
         String(pr),
         "--json",
-        "number,state,isDraft,headRefOid,baseRefName,body,changedFiles,statusCheckRollup",
+        "number,state,isDraft,headRefOid,baseRefName,body,changedFiles,assignees,statusCheckRollup",
       ],
       cwd,
     ),
@@ -268,7 +270,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
     comment(
       "pr",
       opts.pr,
-      `## lightsout gate (observe mode)\n\n**Would merge:** ${passed}. A person merges while the gate is in observe mode.`,
+      `## lightsout gate (observe mode)\n\n**Would merge:** ${passed}. A person merges while the gate is in observe mode.${overTo(askOwners(opts.pr, state, repoDir))}`,
       repoDir,
     );
   } else {
@@ -294,7 +296,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
         "**Needs a person:**",
         "",
         ...decision.reasons.map((r) => `- ${r}`),
-      ].join("\n"),
+      ].join("\n") + overTo(askOwners(opts.pr, state, repoDir)),
       repoDir,
     );
   }
@@ -373,6 +375,24 @@ export function reviewFromComments(
  * X on a PR that was checked. So remove those runs first (see botRunAction). Best effort: a run
  * that can't be removed doesn't stop the merge.
  */
+/** Requests a review from the PR's owners, so it lands in their review inbox; returns who was asked. */
+function askOwners(pr: number, state: PrState, cwd: string): string[] {
+  const asked: string[] = [];
+  for (const owner of prOwners(state.assignees ?? [])) {
+    try {
+      run("gh", ["pr", "edit", String(pr), "--add-reviewer", owner], cwd);
+      asked.push(owner);
+    } catch (error) {
+      log(`PR #${pr}: couldn't ask ${owner} to review: ${errorText(error).split("\n")[0]}`);
+    }
+  }
+  return asked;
+}
+
+// No @-mention: assignees already get every comment, and the gate comments on each run.
+const overTo = (owners: string[]) =>
+  owners.length ? `\n\nReview requested from ${owners.join(", ")}, who approved the issue.` : "";
+
 function cancelBotPrRuns(repo: string, sha: string, cwd: string): void {
   let runs: { id: string; status: string; conclusion: string | null }[] = [];
   try {

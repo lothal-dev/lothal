@@ -141,6 +141,16 @@ export function mergeChecks(
  * completed with conclusion action_required, and GitHub won't cancel a completed run: delete it.
  * A run still queued or waiting is cancelled. Anything else already ran or ended: leave it.
  */
+/**
+ * The people a PR waits on: its assignees (the factory assigns the person who approved the issue),
+ * without bots, who can't review.
+ */
+export function prOwners(assignees: { login: string }[]): string[] {
+  return [...new Set(assignees.map((a) => a.login))].filter(
+    (login) => !login.endsWith("[bot]") && login !== "github-actions" && login !== "Copilot",
+  );
+}
+
 export function botRunAction(
   status: string,
   conclusion: string | null,
