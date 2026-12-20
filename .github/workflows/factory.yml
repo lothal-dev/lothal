@@ -12,7 +12,7 @@ on:
         type: number
         default: 0
       mode:
-        description: "run: build issues. doctor: check the setup (no model usage). gate: decide one PR again (reviews it first if this commit has no review). respond: make the changes people asked for on a PR, then review and gate it"
+        description: "run: build issues. doctor: check the setup (no model usage). gate: decide one PR again (reviews it first if this commit has no review). respond: make the changes people asked for on a PR, then review and gate it. closed: after issue `issue` closed, close a finished split and start issues that waited on it (no model usage)"
         required: false
         type: string
         default: run
@@ -115,6 +115,7 @@ jobs:
             exit 1
           fi
       - name: Cache Claude Code and the browser
+        if: inputs.mode != 'closed'
         uses: actions/cache@v5
         with:
           path: |
@@ -122,6 +123,7 @@ jobs:
           key: lightsout-tools-${{ runner.os }}-v1-${{ github.run_id }}
           restore-keys: lightsout-tools-${{ runner.os }}-v1-
       - name: Install Claude Code
+        if: inputs.mode != 'closed'
         # Outside the project: its devEngines may pin another package manager, which npm refuses.
         working-directory: ${{ runner.temp }}
         run: |
@@ -129,13 +131,13 @@ jobs:
           claude --version
       - name: Install GitHub Copilot CLI
         # When factory.yaml says build.agent or review.agent: copilot. Fixes and answers stay on Claude Code.
-        if: steps.needs.outputs.copilot == 'true'
+        if: steps.needs.outputs.copilot == 'true' && inputs.mode != 'closed'
         working-directory: ${{ runner.temp }}
         run: |
           npm install -g --prefer-offline --no-audit --no-fund --allow-scripts=@github/copilot @github/copilot
           copilot --version
       - name: Set up agent-browser for preview screenshots
-        if: steps.needs.outputs.browser == 'true'
+        if: steps.needs.outputs.browser == 'true' && inputs.mode != 'closed'
         working-directory: ${{ runner.temp }}
         # GitHub's Ubuntu image ships Google Chrome, so agent-browser drives it: no browser download
         # and no system packages. Only if Chrome is missing does it fetch its own.
@@ -171,6 +173,11 @@ jobs:
           node .lightsout-kit/packages/cli/src/cli.ts respond --pr ${{ inputs.pr }}
           node .lightsout-kit/packages/cli/src/cli.ts review --pr ${{ inputs.pr }} --post --if-unreviewed
           node .lightsout-kit/packages/cli/src/cli.ts gate --pr ${{ inputs.pr }}
+      - name: After an issue closed
+        if: inputs.mode == 'closed'
+        run: |
+          echo ".lightsout-kit/" >> .git/info/exclude
+          node .lightsout-kit/packages/cli/src/cli.ts closed --issue ${{ inputs.issue }}
       - name: Build, review, fix and gate
         if: inputs.mode == 'run' || inputs.mode == ''
         run: |

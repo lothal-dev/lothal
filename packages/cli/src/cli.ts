@@ -13,6 +13,7 @@ import { fixPr } from "./fix.ts";
 import { gatePr, reviewFromComments } from "./gate.ts";
 import { reviewPr } from "./review.ts";
 import { scoreReview } from "./review-score.ts";
+import { afterIssueClosed } from "./closed.ts";
 import { runLocal, type Opened } from "./run-local.ts";
 import { triageIssue } from "./triage.ts";
 import {
@@ -39,6 +40,7 @@ const USAGE = `Usage:
   lightsout gate --pr <n>      Merge (auto mode) or label the PR "would-merge" / "needs-person"
   lightsout triage --issue <n> Check a new issue and ask the author for anything missing
                 [--from-reply]  first apply replies from people who can push to the issue body
+  lightsout closed --issue <n> After an issue closes: close a finished split, start issues waiting on it
   lightsout doctor             Check this repo is ready for the factory (no model usage)
   lightsout init               Set up this repo: factory.yaml, issue form, workflows, labels; then doctor
   --force                  init: replace files that already exist
@@ -154,10 +156,11 @@ if (
     "upgrade",
     "audit",
     "score-review",
+    "closed",
   ].includes(command ?? "") ||
   (command === "score-review" && !values.set) ||
   (["review", "fix", "gate", "respond"].includes(command ?? "") && !values.pr) ||
-  (command === "triage" && !values.issue)
+  (["triage", "closed"].includes(command ?? "") && !values.issue)
 ) {
   process.stdout.write(USAGE);
   process.exit(values.help ? 0 : 1);
@@ -206,7 +209,8 @@ if (command === "doctor")
 if (
   process.env.LIGHTSOUT_REQUIRE_TOKEN === "1" &&
   !claudeEnv().CLAUDE_CODE_OAUTH_TOKEN &&
-  command !== "triage"
+  command !== "triage" &&
+  command !== "closed"
 ) {
   log(
     "no Claude token: set the CLAUDE_CODE_OAUTH_TOKEN secret (from `claude setup-token`). Nothing was run.",
@@ -300,6 +304,8 @@ try {
     if (!ok) process.exit(1);
   } else if (command === "gate") {
     gatePr({ repoDir, pr: options.pr! });
+  } else if (command === "closed") {
+    afterIssueClosed(repoName(repoDir), options.issue!, repoDir);
   } else {
     // Flags win over factory.yaml, which wins over the built-in defaults.
     const config = readFactory(repoDir);

@@ -4,7 +4,8 @@ name: factory
 
 on:
   issues:
-    types: [labeled]
+    # closed: a person merged a PR or closed an issue, so issues waiting on it can start.
+    types: [labeled, closed]
   # "@lightsout ..." on a factory PR, or a review of one: the factory makes the changes asked for.
   issue_comment:
     types: [created]
@@ -48,6 +49,7 @@ jobs:
       github.event_name == 'workflow_dispatch'
       || github.event_name == 'schedule'
       || github.event.label.name == 'factory'
+      || (github.event_name == 'issues' && github.event.action == 'closed')
       || (github.event_name == 'issue_comment' && github.event.issue.pull_request
           && contains(github.event.comment.body, '@lightsout')
           && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
@@ -60,17 +62,18 @@ jobs:
     # workflow and then skips the job) can't push a waiting run out of the queue.
     # Answering a PR gets its own queue per PR, so a waiting build can't push it out (GitHub keeps
     # only one waiting run per group).
+    # A closed issue gets its own queue too: it only hands over to a build, so it mustn't replace one.
     concurrency:
-      group: ${{ github.event.issue.pull_request && format('factory-pr-{0}', github.event.issue.number) || github.event.pull_request && format('factory-pr-{0}', github.event.pull_request.number) || 'factory' }}
+      group: ${{ github.event.action == 'closed' && format('factory-closed-{0}', github.event.issue.number) || github.event.issue.pull_request && format('factory-pr-{0}', github.event.issue.number) || github.event.pull_request && format('factory-pr-{0}', github.event.pull_request.number) || 'factory' }}
       cancel-in-progress: false
     uses: mbaljeetsingh/lightsout/.github/workflows/factory.yml@<commit sha>
     with:
       # A label builds the whole backlog (issue 0), not just the issue that was labelled: GitHub
       # keeps only one waiting run, so the one that survives must pick up every labelled issue.
       # Dispatch inputs arrive as text; the reusable workflow wants a number.
-      issue: ${{ fromJSON(inputs.issue || '0') }}
+      issue: ${{ github.event.action == 'closed' && github.event.issue.number || fromJSON(inputs.issue || '0') }}
       # An approving review re-runs the gate; any other review or an @lightsout comment answers it.
-      mode: ${{ github.event_name == 'issue_comment' && 'respond' || github.event_name == 'pull_request_review' && (github.event.review.state == 'approved' && 'gate' || 'respond') || inputs.mode || 'run' }}
+      mode: ${{ github.event.action == 'closed' && 'closed' || github.event_name == 'issue_comment' && 'respond' || github.event_name == 'pull_request_review' && (github.event.review.state == 'approved' && 'gate' || 'respond') || inputs.mode || 'run' }}
       pr: ${{ github.event.issue.pull_request && github.event.issue.number || github.event.pull_request.number || fromJSON(inputs.pr || '0') }}
       # The same commit as in "uses:" above. GitHub doesn't tell a called workflow which commit of
       # itself is running, so the kit is checked out at this ref. Change both together.
