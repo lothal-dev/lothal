@@ -95,6 +95,32 @@ export function doctor(opts: { repoDir: string; skipReady: boolean }): boolean {
       throw new Error(`couldn't read the permission of ${[...people].join(" or ")} on ${repo}`);
     }),
   );
+  checks.push(
+    attempt("GitHub Actions can open pull requests", () => {
+      repo ||= repoName(cwd);
+      let allowed: string;
+      try {
+        allowed = run(
+          "gh",
+          [
+            "api",
+            `repos/${repo}/actions/permissions/workflow`,
+            "--jq",
+            ".can_approve_pull_request_reviews",
+          ],
+          cwd,
+        );
+      } catch {
+        // The Actions token can't read repo settings: the first build shows it instead.
+        return "can't read this repo's Actions settings with this token";
+      }
+      if (allowed !== "true")
+        throw new Error(
+          `off, so builds can't open their PR. Turn on "Allow GitHub Actions to create and approve pull requests" in the repo's Actions settings (in an organisation, its own Actions settings must allow it first), or run: gh api -X PUT repos/${repo}/actions/permissions/workflow -F can_approve_pull_request_reviews=true`,
+        );
+      return "allowed";
+    }),
+  );
   let read: FactoryConfig | undefined;
   checks.push(
     attempt("factory.yaml", () => {
