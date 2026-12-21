@@ -44,9 +44,10 @@ review:
 
 models:
   # The model for each step, as that step's tool names them: for Claude Code haiku, sonnet, opus or
-  # a full ID; for Copilot its full names (for example gpt-5). A Claude short name on a Copilot step
-  # is ignored, so Copilot uses its default. Unset steps use the account's default. An issue
-  # labelled model:<name> builds with that model.
+  # a full ID; for Copilot its full names (for example gpt-5). A name only Claude Code uses, on a
+  # Copilot step, is ignored, so Copilot uses its default. Fixes and answers to @lothal run on Claude
+  # Code: with build.agent copilot they use its default. Unset steps use the account's default. An
+  # issue labelled model:<name> builds with that model.
   triage: haiku
   build: sonnet
   review: sonnet
@@ -73,6 +74,7 @@ gate:
     - "**/tsconfig*.json"
     - "**/AGENTS.md"
     - "**/CLAUDE.md"
+    - "**/GEMINI.md"
   # Workflows to start on the default branch after the gate merges from GitHub Actions. A merge
   # made with Actions' own token doesn't start "on: push" workflows, so list the deploy and CI
   # workflows here. Each needs a workflow_dispatch trigger.
@@ -83,8 +85,7 @@ gate:
   # The reviewer should not be the builder: a separate session at least, ideally a different vendor.
   require_reviews:
     - lothal
-  # Model for the review-diff skill when "lothal" is listed. Pick a different vendor from build.agent where possible.
-  review_agent: claude-code
+  # Which tool reviews is review.agent, above.
 
 audit:
   # Share of merges audited once a kind of change has earned auto-merge.

@@ -53,13 +53,13 @@ Then run the factory workflow with **mode: doctor** (Actions tab, then factory, 
 
 The builder, the reviewer or both can be GitHub Copilot CLI, on your own Copilot plan. Picking a different tool for each is worth it: a reviewer from another vendor doesn't share the builder's blind spots. Fixes and answers to `@lothal` comments stay on Claude Code, so you still need the Claude token above.
 
-1. In `factory.yaml`, set `agent: copilot` under `build:`, under `review:`, or both. Each step's model is `models.build` or `models.review`, named the way that step's tool names models: for Copilot its full names (for example `gpt-5`). A Claude short name like `sonnet` on a Copilot step is ignored, and Copilot uses its default.
+1. In `factory.yaml`, set `agent: copilot` under `build:`, under `review:`, or both. Each step's model is `models.build` or `models.review`, named the way that step's tool names models: for Copilot its full names (for example `gpt-5`). A name only Claude Code uses on a Copilot step, such as `sonnet` or `claude-sonnet-4-5-20250929`, is ignored, and Copilot uses its default. Fixes and answers run on Claude Code, so when Copilot builds they use Claude Code's default model.
 2. Make a fine-grained personal access token, owned by your personal account (Settings, Developer settings, Fine-grained tokens), with only the **Copilot Requests** permission and no repository access. Classic `ghp_` tokens don't work with Copilot CLI.
 3. `gh secret set COPILOT_GITHUB_TOKEN -R <owner>/<repo>` and paste it. The factory workflow installs Copilot CLI only when `factory.yaml` asks for it, and refuses to build without the secret.
 
 Copilot has no stop hook, so the runner runs `ready` after the session and sends Copilot back with the failure, up to `max_fix_rounds`, all inside `max_minutes`. `max_cost_usd` doesn't apply, and the run record leaves the cost empty.
 
-A Copilot review is read-only: no shell, no writes, no GitHub tools, and only the Copilot token. The PR's own `.github/copilot-instructions.md` and `.github/instructions/` are removed from the review's checkout first, so a PR can't brief its reviewer. The comment says which tool reviewed. Projects set up before this need `copilot-token: ${{ secrets.COPILOT_GITHUB_TOKEN }}` under `secrets:` in their `factory.yml` (it's in `templates/factory-workflow.yml`).
+A Copilot review is read-only: no shell, no writes, no GitHub tools, and only the Copilot token. The PR's own `.github/copilot-instructions.md` and `.github/instructions/` are removed from the review's checkout first, and it runs with `--no-custom-instructions` (no `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`), so a PR can't brief its reviewer. The comment says which tool reviewed. Projects set up before this need `copilot-token: ${{ secrets.COPILOT_GITHUB_TOKEN }}` under `secrets:` in their `factory.yml` (it's in `templates/factory-workflow.yml`).
 
 Not supported yet:
 
@@ -112,7 +112,7 @@ Comments from people without write access are ignored. After 3 rounds the factor
 ## 6. When builds start
 
 - **On events, right away.** Opening or editing an issue starts triage. So does a reply on a `needs-info` issue from someone who can push: triage rewrites the issue body from the reply (the build reads only the body), keeps the original text folded at the end, lists what it changed, and checks it again. "Use good defaults" lets it take its own suggestions. Replies from anyone else start nothing. Projects set up before this need the `issue_comment` trigger from `templates/triage-workflow.yml` in their `triage.yml`. Adding `factory` starts a build. A comment or review on a factory PR starts an answer.
-- **Splitting big issues:** when triage finds an issue too big, it suggests smaller ones. A reply of "split it" from someone who can push creates them as sub-issues of the original, in build order with blocked-by links, and triages each. With `intake.auto_split: collaborators`, triage splits issues from people who can push without waiting for the reply. A part built later counts the approval of the person who asked for the split (or the original's author), and the original closes when every part is done.
+- **Splitting big issues:** when triage finds an issue too big, it suggests smaller ones. A reply of "split it" from someone who can push creates them as sub-issues of the original, in build order with blocked-by links, and triages each. With `intake.auto_split: collaborators`, triage splits issues from people who can push without waiting for the reply. A part built later counts the approval of the person who asked for the split (or the original's author), and the original closes when every part is done. A part closed as not planned leaves the original for a person. Projects set up before this need the job's `concurrency` block and the `if:` line from `templates/triage-workflow.yml` in their `triage.yml`: a comment then waits for a running triage instead of cancelling it halfway through a split, and an edit to a part triages it again.
 - **Automatic approval (optional):** with `intake.auto_build: collaborators`, triage adds `factory` itself when it finds an issue from someone with write access ready, and starts the build. Issues from anyone else always wait for a person, because a public repo lets anyone open issues and builds spend your subscription.
 - **A scheduled sweep (optional):** uncomment `schedule` in `factory.yml` to run hourly and pick up approved issues a run missed. A sweep with nothing to do takes about half a minute of Actions time, which is free on public repos.
 
@@ -129,7 +129,7 @@ Each lothal workflow is pinned to a kit commit, so a change to lothal reaches yo
 `init` also writes `lothal-upgrade.yml`, which checks once a day (or when you run it by hand). When lothal has moved on:
 
 - **With an `LOTHAL_UPGRADE_TOKEN` secret**, it opens one pull request, `lothal/upgrade`, that moves the pins and lists the kit's commits since the old ones. Later checks update that same PR. GitHub doesn't let the Actions token change workflow files, so this needs its own token: a fine-grained token for this repo with Contents, Pull requests and Workflows set to write. A PR opened with it also starts your CI, which one opened by the Actions token wouldn't.
-- **Without it**, it opens one issue, "Lothal update available", with the same list and the command to run.
+- **Without it**, it opens one issue, "lothal update available", with the same list and the command to run.
 
 The PR touches `.github/`, so the gate never merges it: a person does.
 

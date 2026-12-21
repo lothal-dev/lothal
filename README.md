@@ -36,7 +36,7 @@ node ~/.lothal/kit/packages/cli/src/cli.ts init --allow-prs
 
 Then commit and push the new files.
 
-Lothal runs in GitHub Actions on your own Claude account, and Claude Code is the only supported agent for now. Forks don't inherit secrets, so each fork sets its own token. The full steps, and which token to use where, are in [docs/setup.md](docs/setup.md).
+Lothal runs in GitHub Actions on your own Claude account. Claude Code builds and reviews by default; GitHub Copilot CLI can build or review instead, on your own Copilot plan. Forks don't inherit secrets, so each fork sets its own token. The full steps, and which token to use where, are in [docs/setup.md](docs/setup.md).
 
 ## What's in here (planned)
 
