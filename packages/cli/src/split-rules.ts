@@ -84,6 +84,19 @@ export function splitDone(
   );
 }
 
+/**
+ * Who asked for a split, among the replies that led to it (oldest first): the newest one that says
+ * "split" from someone who can push, else the newest reply from someone who can push. Not simply
+ * the last reply: a "+1" after "split it" mustn't make its author the parts' approver.
+ */
+export function splitAskedBy(
+  replies: { login: string; body: string }[],
+  canPush: (login: string) => boolean,
+): string | undefined {
+  const newest = [...replies].reverse().filter((r) => canPush(r.login));
+  return (newest.find((r) => /\bsplit/i.test(r.body)) ?? newest[0])?.login;
+}
+
 /** The comment on the original issue once its parts exist. */
 export function splitComment(
   parent: number,

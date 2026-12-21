@@ -4,6 +4,7 @@ import {
   parseSplitMarker,
   partBlockers,
   splitComment,
+  splitAskedBy,
   splitDone,
   splitMarker,
   splitParentOf,
@@ -86,6 +87,30 @@ describe("closing the original of a split", () => {
     expect(
       splitDone(46, [closed[0]!, { number: 46, state: "closed", reason: "not_planned" }]),
     ).toBe(false);
+  });
+});
+
+describe("splitAskedBy", () => {
+  const writers = new Set(["alice", "carol"]);
+  const canPush = (login: string) => writers.has(login);
+  it("credits who asked, not who replied last", () => {
+    const replies = [
+      { login: "alice", body: "Split it" },
+      { login: "bob", body: "+1" },
+    ];
+    expect(splitAskedBy(replies, canPush)).toBe("alice");
+  });
+  it("takes the newest split request from someone who can push", () => {
+    const replies = [
+      { login: "alice", body: "split it" },
+      { login: "bob", body: "please split this" },
+      { login: "carol", body: "Yes, split it into three" },
+    ];
+    expect(splitAskedBy(replies, canPush)).toBe("carol");
+  });
+  it("falls back to the newest writer, and to nobody", () => {
+    expect(splitAskedBy([{ login: "alice", body: "break it up" }], canPush)).toBe("alice");
+    expect(splitAskedBy([{ login: "bob", body: "split it" }], canPush)).toBeUndefined();
   });
 });
 

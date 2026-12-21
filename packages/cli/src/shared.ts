@@ -550,3 +550,19 @@ export function blockedCount(runDir: string): number {
   const path = join(runDir, "blocked.jsonl");
   return existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean).length : 0;
 }
+
+/** Permissions that can push, and so approve a build. */
+export const WRITE_PERMISSIONS = new Set(["admin", "maintain", "write"]);
+
+/** A person's permission on the repository; "none" when GitHub won't say. */
+export function permissionOf(repo: string, login: string, cwd: string): string {
+  try {
+    return run(
+      "gh",
+      ["api", `repos/${repo}/collaborators/${login}/permission`, "-q", ".permission"],
+      cwd,
+    );
+  } catch {
+    return "none";
+  }
+}

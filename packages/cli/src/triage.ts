@@ -10,6 +10,7 @@ import {
   type Part,
   parseParts,
   parseSplitMarker,
+  splitAskedBy,
   splitComment,
   isActionsBot,
 } from "./split-rules.ts";
@@ -35,6 +36,8 @@ import {
   run,
   runClaude,
   setLabel,
+  permissionOf,
+  WRITE_PERMISSIONS,
 } from "./shared.ts";
 
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../skills/triage-issue");
@@ -170,7 +173,12 @@ function applyReplies(repo: string, issue: IssueText, opts: TriageOptions, cwd: 
     opts,
     cwd,
   );
-  const by = replies.at(-1)?.user?.login;
+  // The parts' builds count this person's approval, so check what they can really do: an org
+  // member who replied may only have read access.
+  const by = splitAskedBy(
+    replies.map((r) => ({ login: r.user?.login ?? "", body: r.body })),
+    (login) => login !== "" && WRITE_PERMISSIONS.has(permissionOf(repo, login, cwd)),
+  );
   const parts = opts.isPart ? [] : parseParts(raw.split_into);
   if (parts.length > 0) return { ...none, parts, by, costUsd };
   if (
@@ -345,6 +353,10 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
       log(`#${issue.number}: Lothal hasn't triaged this issue, so a reply doesn't start triage`);
       return { ready: false };
     }
+    if (applied.parts.length > 0 && !applied.by)
+      log(
+        `#${issue.number}: a reply asked for a split, but nobody who replied can push, so no split`,
+      );
     if (applied.parts.length > 0 && applied.by) {
       split(repo, issue, applied.parts, applied.by, opts, cwd);
       return { ready: false };

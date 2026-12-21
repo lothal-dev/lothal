@@ -28,6 +28,8 @@ import {
   type AgentLimits,
   runUrl,
   blockedCount,
+  permissionOf,
+  WRITE_PERMISSIONS,
 } from "./shared.ts";
 import { isActionsBot, parseSplitMarker } from "./split-rules.ts";
 import { blockedReason } from "./blockers.ts";
@@ -65,7 +67,6 @@ export interface Opened {
   draft: boolean;
 }
 
-const WRITE_PERMISSIONS = new Set(["admin", "maintain", "write"]);
 /** Minutes kept back for the job's setup and its last steps, and allowed for one review and gate. */
 const JOB_MARGIN = 10;
 const AFTER_BUILD_MINUTES = 25;
@@ -140,18 +141,6 @@ export function autoApprover(
     return undefined;
   if (isBot(issue.author)) return parseSplitMarker(issue.body)?.by;
   return issue.author;
-}
-
-function permissionOf(repo: string, login: string, cwd: string): string {
-  try {
-    return run(
-      "gh",
-      ["api", `repos/${repo}/collaborators/${login}/permission`, "-q", ".permission"],
-      cwd,
-    );
-  } catch {
-    return "none";
-  }
 }
 
 interface Context {
