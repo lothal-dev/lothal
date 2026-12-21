@@ -3,10 +3,16 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { extractJson } from "./review-format.ts";
-import { specText } from "./issue.ts";
+import { QUESTION_MARKER, specText } from "./issue.ts";
 import { openBlockers } from "./blockers.ts";
 import { createParts } from "./split.ts";
-import { type Part, parseParts, splitComment } from "./split-rules.ts";
+import {
+  type Part,
+  parseParts,
+  parseSplitMarker,
+  splitComment,
+  isActionsBot,
+} from "./split-rules.ts";
 import {
   CAN_PUSH,
   formCheck,
@@ -122,6 +128,8 @@ interface Applied {
   parts: Part[];
   by?: string;
   costUsd?: number;
+  /** No triage comment or question from the bot: Lothal never triaged this issue. */
+  untriaged?: boolean;
 }
 
 /**
@@ -138,10 +146,15 @@ function applyReplies(repo: string, issue: IssueText, opts: TriageOptions, cwd: 
       cwd,
     ),
   ).flat() as (IssueComment & { updated_at: string })[];
+  // What Lothal said last: its triage comment, or the builder's question after a build.
   const mine = comments
-    .filter((c) => c.user?.type === "Bot" && c.body.includes(TRIAGE_MARKER))
+    .filter(
+      (c) =>
+        c.user?.type === "Bot" &&
+        (c.body.includes(TRIAGE_MARKER) || c.body.includes(QUESTION_MARKER)),
+    )
     .at(-1);
-  if (!mine) return none;
+  if (!mine) return { ...none, untriaged: true };
   const replies = peopleReplies(comments, mine.updated_at);
   if (replies.length === 0) {
     log(
@@ -196,6 +209,7 @@ function split(
   by: string,
   opts: TriageOptions,
   cwd: string,
+  auto = false,
 ): void {
   const made = createParts(
     repo,
@@ -208,7 +222,7 @@ function split(
   upsertComment(
     repo,
     issue.number,
-    `${TRIAGE_MARKER}\n## Lothal triage\n\n${splitComment(issue.number, made)}`,
+    `${TRIAGE_MARKER}\n## Lothal triage\n\n${splitComment(issue.number, made, auto)}`,
     cwd,
   );
   setLabel("issue", issue.number, "needs-info", false, cwd);
@@ -220,6 +234,17 @@ function split(
     } catch (error) {
       log(`#${m.number}: triage failed: ${errorText(error).split("\n")[0]}`);
     }
+  }
+}
+
+/** True when the issue has sub-issues, so it was split (by triage or by a person). */
+function hasSubIssues(repo: string, n: number, cwd: string): boolean {
+  try {
+    const count = run("gh", ["api", `repos/${repo}/issues/${n}/sub_issues`, "--jq", "length"], cwd);
+    return Number(count) > 0;
+  } catch {
+    // No sub-issues API on this host or plan, so nothing was split through it.
+    return false;
   }
 }
 
@@ -251,7 +276,8 @@ function upsertComment(repo: string, issue: number, body: string, cwd: string): 
       `repos/${repo}/issues/${issue}/comments`,
       "--paginate",
       "--jq",
-      `.[] | select(.body | contains("${TRIAGE_MARKER}")) | .id`,
+      // The bot's own comment only, as applyReplies reads it: anyone can post the hidden marker.
+      `.[] | select(.user.type == "Bot" and (.body | contains("${TRIAGE_MARKER}"))) | .id`,
     ],
     cwd,
   )
@@ -271,15 +297,30 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
   const cwd = resolve(opts.repoDir);
   const repo = repoName(cwd);
   const issue = JSON.parse(
-    run("gh", ["issue", "view", String(opts.issue), "--json", "number,title,body,state"], cwd),
+    run(
+      "gh",
+      ["issue", "view", String(opts.issue), "--json", "number,title,body,state,author"],
+      cwd,
+    ),
   ) as {
     number: number;
     title: string;
     body: string;
     state: string;
+    author?: { login: string };
   };
   if (issue.state !== "OPEN") {
     log(`#${issue.number}: closed, not triaged`);
+    return { ready: false };
+  }
+  // A part stays a part when triage runs on it again later (an edit, a reply): it is never split
+  // again, and the person who asked for the split still counts for auto_build.
+  const marker = isActionsBot(issue.author?.login) ? parseSplitMarker(issue.body) : undefined;
+  if (marker) opts = { ...opts, isPart: true, requestedBy: opts.requestedBy ?? marker.by };
+  // The original of a split is done with triage: its parts are triaged on their own, and running
+  // triage on it again (an edit, a reply) would split it a second time.
+  if (!opts.isPart && hasSubIssues(repo, issue.number, cwd)) {
+    log(`#${issue.number}: already split into sub-issues, not triaged again`);
     return { ready: false };
   }
   ensureLabel(
@@ -299,6 +340,11 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
   let replyCost: number | undefined;
   if (opts.fromReply && !opts.formOnly) {
     const applied = applyReplies(repo, issue, opts, cwd);
+    if (applied.untriaged) {
+      // needs-info may be the project's own label: a comment there isn't an answer to Lothal.
+      log(`#${issue.number}: Lothal hasn't triaged this issue, so a reply doesn't start triage`);
+      return { ready: false };
+    }
     if (applied.parts.length > 0 && applied.by) {
       split(repo, issue, applied.parts, applied.by, opts, cwd);
       return { ready: false };
@@ -349,7 +395,8 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
       prompt,
       args,
       cwd,
-      minutes: 10,
+      // A split triages its parts one after another in the same job: keep them inside its timeout.
+      minutes: opts.isPart ? 4 : 10,
       saveTo: join(runDir, "agent.json"),
     });
     costUsd = reply.costUsd;
@@ -372,7 +419,7 @@ export function triageIssue(opts: TriageOptions): { ready: boolean } {
       );
       const parts = parseParts(asked.raw.split_into);
       if (parts.length > 0) {
-        split(repo, issue, parts, by, opts, cwd);
+        split(repo, issue, parts, by, opts, cwd, true);
         return { ready: false };
       }
       log(`#${issue.number}: auto_split found no usable parts, asking instead`);

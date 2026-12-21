@@ -29,7 +29,7 @@ import {
   runUrl,
   blockedCount,
 } from "./shared.ts";
-import { parseSplitMarker } from "./split-rules.ts";
+import { isActionsBot, parseSplitMarker } from "./split-rules.ts";
 import { blockedReason } from "./blockers.ts";
 import {
   approvalProblem,
@@ -37,6 +37,7 @@ import {
   buildPrompt,
   parseDoneWhen,
   prBody,
+  QUESTION_MARKER,
   type Approval,
 } from "./issue.ts";
 
@@ -121,8 +122,7 @@ function fetchIssue(repo: string, n: number, label: string, cwd: string): IssueD
   };
 }
 
-const isBot = (login: string | undefined) =>
-  login === "github-actions" || login === "github-actions[bot]" || login === "app/github-actions";
+const isBot = isActionsBot;
 
 /**
  * For a label the Actions bot added under auto_build, the person whose rights count: the author,
@@ -234,7 +234,7 @@ function buildIssue(
       comment(
         "issue",
         n,
-        `## Lothal has a question\n\n${question}\n\nAnswer by editing the issue, then add the \`${opts.label}\` label again.`,
+        `${QUESTION_MARKER}\n## Lothal has a question\n\n${question}\n\nAnswer by editing the issue, or by replying here if you can push to this repository, then add the \`${opts.label}\` label again.`,
         repoDir,
       );
       log(`#${n}: the builder asked a question instead of building`);

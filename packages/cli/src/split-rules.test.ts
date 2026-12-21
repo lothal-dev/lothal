@@ -4,7 +4,9 @@ import {
   parseSplitMarker,
   partBlockers,
   splitComment,
+  splitDone,
   splitMarker,
+  splitParentOf,
 } from "./split-rules.ts";
 
 describe("parseParts", () => {
@@ -41,6 +43,8 @@ describe("split marker", () => {
       by: "maya-k",
     });
     expect(parseSplitMarker("no marker")).toBeUndefined();
+    // Enterprise Managed Users' logins end in _shortcode.
+    expect(parseSplitMarker(splitMarker(29, "mona-cat_octo"))?.by).toBe("mona-cat_octo");
   });
   it("lists the parts in order", () => {
     const text = splitComment(29, [
@@ -49,6 +53,39 @@ describe("split marker", () => {
     ]);
     expect(text).toContain("- #41 Set up");
     expect(text).toContain("- #42 Rebuild Card (after #41)");
+  });
+  it("says why it split", () => {
+    expect(splitComment(29, [])).toContain("because a reply asked for it");
+    expect(splitComment(29, [], true)).toContain("too big for one change (auto_split)");
+  });
+});
+
+describe("closing the original of a split", () => {
+  const part = { author: "github-actions[bot]", body: `Do x.\n\n${splitMarker(29, "maya")}` };
+
+  it("trusts the marker only on an issue the Actions bot wrote, and reads the last one", () => {
+    expect(splitParentOf(part)).toBe(29);
+    // Anyone can open an issue with a marker in it, then close it.
+    expect(splitParentOf({ ...part, author: "stranger" })).toBeUndefined();
+    // A marker the model copied into the part's text sits above the factory's own.
+    const copied = `${splitMarker(5, "eve")}\n${part.body}`;
+    expect(parseSplitMarker(copied)).toEqual({ parent: 29, by: "maya" });
+  });
+
+  it("closes only when the closed issue is a sub-issue and none is left open", () => {
+    const closed = [
+      { number: 45, state: "closed" },
+      { number: 46, state: "closed" },
+    ];
+    expect(splitDone(46, closed)).toBe(true);
+    expect(splitDone(46, [closed[0]!, { number: 46, state: "open" }])).toBe(false);
+    // GitHub never linked the part, or it isn't one: nothing to count, so nothing closes.
+    expect(splitDone(46, [])).toBe(false);
+    expect(splitDone(99, closed)).toBe(false);
+    // A person dropped a part: they decide about the original.
+    expect(
+      splitDone(46, [closed[0]!, { number: 46, state: "closed", reason: "not_planned" }]),
+    ).toBe(false);
   });
 });
 

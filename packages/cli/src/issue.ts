@@ -3,6 +3,9 @@
 /** Marks the person's own text that triage kept, folded, after rewriting an issue from a reply. */
 export const ORIGINAL_MARKER = "<!-- lothal:original -->";
 
+/** Marks the builder's question on an issue, so a reply to it is read with the question. */
+export const QUESTION_MARKER = "<!-- lothal:question -->";
+
 /** The issue body without the kept original text: that text is history, not the spec. */
 export function specText(body: string): string {
   const at = (body ?? "").indexOf(ORIGINAL_MARKER);

@@ -25,6 +25,11 @@ Prepayment.
 `;
 
 describe("parseDoneWhen", () => {
+  it("stops before the lines a split adds to a part", () => {
+    const part =
+      "### Done when\n\n- [ ] A\n\n### Split\n\nBlocked by #41\n\n<!-- lothal:split parent=29 by=maya -->";
+    expect(parseDoneWhen(part)).toEqual(["A"]);
+  });
   it("reads the checklist under Done when and stops at the next heading", () => {
     expect(parseDoneWhen(formBody)).toEqual([
       "₹10,00,000 at 9% for 20 years gives an EMI of ₹8,997",

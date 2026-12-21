@@ -24,6 +24,7 @@ export function createParts(
     const after = part.after.map((i) => made[i]!.number);
     const blockers = partBlockers(inherited, after);
     // Also as a line in the body, which the factory reads even if GitHub refuses the link below.
+    // Under a heading of their own, so a Done when section at the end of the part stops before them.
     const blocked = blockers.length
       ? `\n\nBlocked by ${blockers.map((n) => `#${n}`).join(", ")}`
       : "";
@@ -35,7 +36,7 @@ export function createParts(
         "--title",
         part.title,
         "--body",
-        `${part.body}${blocked}\n\n${splitMarker(parent, by)}`,
+        `${part.body}\n\n### Split${blocked}\n\n${splitMarker(parent, by)}`,
       ],
       cwd,
     );

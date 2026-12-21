@@ -2,7 +2,7 @@
 // hand): close the original of a split once every part is closed, and start the factory again
 // when an approved issue was waiting on the closed one, instead of leaving it to the hourly sweep.
 import { parseBlockedBy } from "./blockers.ts";
-import { parseSplitMarker } from "./split-rules.ts";
+import { splitDone, splitParentOf } from "./split-rules.ts";
 import { defaultBranch, errorText, log, readFactory, run } from "./shared.ts";
 
 /** Issues among `open` that name `closed` as a blocker, in their body or as a GitHub link. */
@@ -18,8 +18,19 @@ export function waitingOn(
 /** Closes the split original `issue` came from when no part is left open; returns its number. */
 function closeSplitParent(repo: string, issue: number, cwd: string): number | undefined {
   try {
-    const body = run("gh", ["api", `repos/${repo}/issues/${issue}`, "--jq", '.body // ""'], cwd);
-    const parent = parseSplitMarker(body)?.parent;
+    const closed = JSON.parse(
+      run(
+        "gh",
+        [
+          "api",
+          `repos/${repo}/issues/${issue}`,
+          "--jq",
+          '{author: .user.login, body: (.body // "")}',
+        ],
+        cwd,
+      ),
+    ) as { author: string; body: string };
+    const parent = splitParentOf(closed);
     if (!parent) return undefined;
     const state = run(
       "gh",
@@ -27,18 +38,25 @@ function closeSplitParent(repo: string, issue: number, cwd: string): number | un
       cwd,
     );
     if (state !== "OPEN") return undefined;
-    const left = run(
+    const parts = run(
       "gh",
       [
         "api",
         `repos/${repo}/issues/${parent}/sub_issues`,
         "--paginate",
         "--jq",
-        '.[] | select(.state == "open") | .number',
+        '.[] | "\\(.number) \\(.state) \\(.state_reason // "")"',
       ],
       cwd,
-    );
-    if (left.trim()) return undefined;
+    )
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [number, state, reason] = line.split(" ");
+        return { number: Number(number), state: state ?? "", reason };
+      });
+    // A part GitHub never linked as a sub-issue can't be counted, so it can't close the original.
+    if (!splitDone(issue, parts)) return undefined;
     run(
       "gh",
       [

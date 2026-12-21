@@ -106,7 +106,7 @@ export function triageComment(result: {
     );
   lines.push(
     "",
-    "<sub>Edit the issue, or reply here if you can push to this repository, and triage runs again. Triage never starts a build.</sub>",
+    "<sub>Edit the issue, or reply here if you can push to this repository, and triage runs again.</sub>",
   );
   return lines.join("\n");
 }

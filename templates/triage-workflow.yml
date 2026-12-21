@@ -8,10 +8,6 @@ on:
   issue_comment:
     types: [created]
 
-concurrency:
-  group: triage-${{ github.event.issue.number }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
   issues: write
@@ -22,12 +18,20 @@ jobs:
   triage:
     # A reply counts only from someone who can push, on an issue (not a PR) marked needs-info.
     # Anyone else's reply starts nothing; lothal checks the replies again before reading them.
+    # The parts of a split are the Actions bot's issues: only people who can push can edit them.
     if: >-
       (github.event_name == 'issues' && github.event.action != 'labeled' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association))
+      || (github.event_name == 'issues' && github.event.action != 'labeled' && github.event.issue.user.login == 'github-actions[bot]')
       || github.event.label.name == 'triage'
       || (github.event_name == 'issue_comment' && !github.event.issue.pull_request
           && contains(github.event.issue.labels.*.name, 'needs-info')
           && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    # One triage per issue at a time. On the job, not the workflow: every comment and label starts
+    # this workflow, and at the workflow level even one whose job is then skipped would cancel a
+    # triage that is running. Queued, not cancelled, so a split or a rewrite is never cut short.
+    concurrency:
+      group: triage-${{ github.event.issue.number }}
+      cancel-in-progress: false
     uses: lothal-dev/lothal/.github/workflows/triage.yml@<commit sha>
     with:
       issue: ${{ github.event.issue.number }}

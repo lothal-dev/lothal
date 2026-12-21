@@ -1,5 +1,6 @@
-// Splitting a big issue into sub-issues when a reply asks for it: reading the model's list, and the
-// hidden line that says who asked, so a build of a sub-issue counts that person's approval.
+// Splitting a big issue into sub-issues, when a reply asks for it or under auto_split: reading the
+// model's list, and the hidden line that says who asked (under auto_split, the original's author),
+// so a build of a sub-issue counts that person's approval.
 
 /** Most sub-issues one split may create. */
 export const MAX_PARTS = 8;
@@ -27,12 +28,9 @@ export function parseParts(raw: unknown): Part[] {
   return parts;
 }
 
-const MARKER = /<!-- lothal:split parent=(\d+) by=([A-Za-z0-9-]+) -->/;
+// A login: letters, digits and hyphens, plus an underscore for Enterprise Managed Users.
+const MARKER = /<!-- lothal:split parent=(\d+) by=([\w-]+) -->/g;
 
-/**
- * The hidden line on a sub-issue: its parent and the person whose reply asked for the split. Only
- * people who can push, and the Actions bot that wrote it, can edit the body of the bot's issue.
- */
 /**
  * What a part waits on: the open issues the original waited on (a part of a blocked issue is
  * blocked too, even the first), then the earlier parts it needs.
@@ -41,6 +39,10 @@ export function partBlockers(inherited: number[], after: number[]): number[] {
   return [...new Set([...inherited, ...after])];
 }
 
+/**
+ * The hidden line on a sub-issue: its parent and the person who asked for the split. Only people
+ * who can push, and the Actions bot that wrote it, can edit the body of the bot's issue.
+ */
 export function splitMarker(parent: number, by: string): string {
   return `<!-- lothal:split parent=${parent} by=${by} -->`;
 }
@@ -48,14 +50,45 @@ export function splitMarker(parent: number, by: string): string {
 export function parseSplitMarker(
   body: string | null | undefined,
 ): { parent: number; by: string } | undefined {
-  const m = MARKER.exec(body ?? "");
+  // The factory appends its marker last. A part's text above it comes from the model.
+  const m = [...(body ?? "").matchAll(MARKER)].at(-1);
   return m ? { parent: Number(m[1]), by: m[2]! } : undefined;
+}
+
+/** The Actions bot, which writes the parts of a split and adds labels under auto_build. */
+export function isActionsBot(login: string | undefined): boolean {
+  return (
+    login === "github-actions" || login === "github-actions[bot]" || login === "app/github-actions"
+  );
+}
+
+/**
+ * The original a closed issue was split from. Only a part the Actions bot wrote counts: anyone can
+ * open an issue with a marker in it and close it.
+ */
+export function splitParentOf(issue: { author: string; body: string }): number | undefined {
+  return isActionsBot(issue.author) ? parseSplitMarker(issue.body)?.parent : undefined;
+}
+
+/**
+ * True when the original can close: `part` is one of its sub-issues, none of them is open, and none
+ * was closed as not planned. A person who drops a part decides what happens to the original.
+ */
+export function splitDone(
+  part: number,
+  subIssues: { number: number; state: string; reason?: string }[],
+): boolean {
+  return (
+    subIssues.some((s) => s.number === part) &&
+    subIssues.every((s) => s.state !== "open" && s.reason !== "not_planned")
+  );
 }
 
 /** The comment on the original issue once its parts exist. */
 export function splitComment(
   parent: number,
   made: { number: number; title: string; after: number[] }[],
+  auto = false,
 ): string {
   return [
     `Split into ${made.length} issues, built in this order. Each is triaged on its own; this issue closes when they're all done.`,
@@ -65,6 +98,8 @@ export function splitComment(
         `- #${m.number} ${m.title}${m.after.length ? ` (after ${m.after.map((n) => `#${n}`).join(", ")})` : ""}`,
     ),
     "",
-    `<sub>Split from #${parent} by triage, because a reply asked for it.</sub>`,
+    auto
+      ? `<sub>Split from #${parent} by triage, because it was too big for one change (auto_split).</sub>`
+      : `<sub>Split from #${parent} by triage, because a reply asked for it.</sub>`,
   ].join("\n");
 }
