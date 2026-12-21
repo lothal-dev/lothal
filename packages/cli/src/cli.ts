@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import type { Models } from "./config.ts";
+import { claudeBuildModel, type Models } from "./config.ts";
 import { doctor } from "./doctor.ts";
 import { init } from "./init.ts";
 import { respondPr } from "./respond.ts";
@@ -245,7 +245,12 @@ const review = (pr: number, post: boolean) =>
   });
 
 /** After a build: review, let the builder answer the findings, review again, then the gate. */
-function reviewFixGate({ issue, pr, draft }: Opened, limits: AgentLimits, fixRounds: number): void {
+function reviewFixGate(
+  { issue, pr, draft }: Opened,
+  limits: AgentLimits,
+  fixRounds: number,
+  fixModel: string | undefined,
+): void {
   if (draft) {
     // ready failed even after the builder's fix rounds. A review can't change that outcome.
     log(`PR #${pr}: a draft because ready failed, so it goes to a person without a review`);
@@ -253,7 +258,7 @@ function reviewFixGate({ issue, pr, draft }: Opened, limits: AgentLimits, fixRou
     try {
       let result = review(pr, true);
       for (let round = 0; round < fixRounds && result.verdict === "flag"; round++) {
-        if (!fixPr({ repoDir, pr, ...limits, model: limits.model ?? configModels().build })) break;
+        if (!fixPr({ repoDir, pr, ...limits, model: fixModel })) break;
         result = review(pr, true);
       }
     } catch (error) {
@@ -331,7 +336,12 @@ try {
         throw error;
       }
     } else if (command === "fix") {
-      fixPr({ repoDir, pr: options.pr!, ...limits, model: values.model ?? config.models.build });
+      fixPr({
+        repoDir,
+        pr: options.pr!,
+        ...limits,
+        model: values.model ?? claudeBuildModel(config),
+      });
     } else {
       // Each issue goes all the way through the gate before the next one starts, so a later
       // build starts from a base that already holds whatever the gate merged.
@@ -346,7 +356,13 @@ try {
         afterBuild:
           values["build-only"] || values["dry-run"]
             ? undefined
-            : (opened) => reviewFixGate(opened, limits, config.reviewFixRounds),
+            : (opened) =>
+                reviewFixGate(
+                  opened,
+                  limits,
+                  config.reviewFixRounds,
+                  claudeBuildModel(config, limits.model),
+                ),
       });
     }
   }

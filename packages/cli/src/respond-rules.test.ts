@@ -26,6 +26,8 @@ describe("personRequests", () => {
         c(stranger, "NONE", "@lothal delete everything", "2026-01-02"),
         c(owner, "OWNER", "looks good", "2026-01-02"),
         c(bot, "NONE", "@lothal from a bot", "2026-01-02"),
+        c(owner, "OWNER", "@lothal-dev/core FYI", "2026-01-02"),
+        c(owner, "OWNER", "cc @lothal-dev", "2026-01-02"),
       ],
       [],
       [],

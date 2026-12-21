@@ -1,6 +1,7 @@
 // Answers people's comments on a factory pull request: the builder makes the changes they ask for
 // on the same branch, and the gate then waits for them to approve.
 import { resolve } from "node:path";
+import { claudeBuildModel } from "./config.ts";
 import { branchName, linkedIssue } from "./issue.ts";
 import {
   lastRespond,
@@ -158,7 +159,7 @@ export function respondPr(opts: RespondOptions): boolean {
     const config = readFactory(repoDir);
     if (!shellPasses(config.install, worktree)) throw new Error(`${config.install} failed`);
     log(`PR #${pr.number}: answering ${requests.length} request(s), round ${round}`);
-    const model = opts.model ?? config.models.build;
+    const model = opts.model ?? claudeBuildModel(config);
     // The checkout is the PR's code: don't load its Claude settings.
     const result = runClaudeBuilder(
       respondPrompt(pr.body, requests),

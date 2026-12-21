@@ -10,7 +10,7 @@ import {
   type CommitCheckRun,
   type CommitStatus,
 } from "./gate-rules.ts";
-import { parseReviewMarker } from "./review-format.ts";
+import { parseReviewMarker, type ReviewVerdict } from "./review-format.ts";
 import { afterIssueClosed } from "./closed.ts";
 import { approvalsAt, peopleWaiting } from "./respond-rules.ts";
 import { prConversation } from "./respond.ts";
@@ -177,9 +177,10 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
         r.pr === opts.pr &&
         r.headSha === state.headRefOid,
     )
-    .at(-1) as { verdict: "clean" | "flag"; findings: number } | undefined;
+    .at(-1) as ReviewVerdict | undefined;
   const review = localReview ?? reviewFromComments(repo, opts.pr, state.headRefOid, repoDir);
   const talk = prConversation(repo, opts.pr, repoDir);
+  const approvedBy = approvalsAt(talk.reviews, state.headRefOid);
   const decision = gateDecision({
     isDraft: state.isDraft,
     checks: checksOf(state),
@@ -194,7 +195,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
     maxChangedLines: config.maxChangedLines,
     neverAuto: config.neverAuto,
     peopleWaiting: peopleWaiting(talk.comments, talk.reviews, talk.reviewComments),
-    approvedBy: approvalsAt(talk.reviews, state.headRefOid),
+    approvedBy,
   });
 
   ensureLabel("needs-person", "d93f0b", "The factory gate wants a person to look", repoDir);
@@ -270,7 +271,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
     comment(
       "pr",
       opts.pr,
-      `## Lothal gate (observe mode)\n\n**Would merge:** ${passed}. A person merges while the gate is in observe mode.${overTo(askOwners(opts.pr, state, repoDir))}`,
+      `## Lothal gate (observe mode)\n\n**Would merge:** ${passed}. A person merges while the gate is in observe mode.${overTo(askOwners(opts.pr, state, approvedBy, repoDir))}`,
       repoDir,
     );
   } else {
@@ -296,7 +297,7 @@ export function gatePr(opts: GateOptions): { pass: boolean; merged: boolean } {
         "**Needs a person:**",
         "",
         ...decision.reasons.map((r) => `- ${r}`),
-      ].join("\n") + overTo(askOwners(opts.pr, state, repoDir)),
+      ].join("\n") + overTo(askOwners(opts.pr, state, approvedBy, repoDir)),
       repoDir,
     );
   }
@@ -360,7 +361,7 @@ export function reviewFromComments(
   pr: number,
   sha: string,
   cwd: string,
-): { verdict: "clean" | "flag"; findings: number } | undefined {
+): ReviewVerdict | undefined {
   return trustedComments(repo, pr, cwd)
     .map((c) => parseReviewMarker(c.body, sha))
     .filter((r) => r !== undefined)
@@ -376,9 +377,10 @@ export function reviewFromComments(
  * that can't be removed doesn't stop the merge.
  */
 /** Requests a review from the PR's owners, so it lands in their review inbox; returns who was asked. */
-function askOwners(pr: number, state: PrState, cwd: string): string[] {
+function askOwners(pr: number, state: PrState, approvedBy: string[], cwd: string): string[] {
   const asked: string[] = [];
-  for (const owner of prOwners(state.assignees ?? [])) {
+  // An owner who approved this commit has already reviewed it: asking again only re-notifies them.
+  for (const owner of prOwners(state.assignees ?? []).filter((o) => !approvedBy.includes(o))) {
     try {
       run("gh", ["pr", "edit", String(pr), "--add-reviewer", owner], cwd);
       asked.push(owner);

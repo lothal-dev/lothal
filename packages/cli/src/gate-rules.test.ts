@@ -7,11 +7,21 @@ import {
   matchGlob,
   parseFactoryYaml,
   previewPages,
+  previewState,
   protectedFiles,
   buildModel,
   modelFor,
+  claudeBuildModel,
+  type DeployCheck,
 } from "./config.ts";
-import { botRunAction, gateDecision, type GateInput, mergeChecks, prOwners } from "./gate-rules.ts";
+import {
+  botRunAction,
+  flagged,
+  gateDecision,
+  type GateInput,
+  mergeChecks,
+  prOwners,
+} from "./gate-rules.ts";
 
 const ok: GateInput = {
   isDraft: false,
@@ -42,6 +52,21 @@ describe("gateDecision", () => {
     });
     expect(d.pass).toBe(false);
     expect(d.reasons).toHaveLength(5);
+  });
+
+  it("says why the review flagged it, not a count of every finding", () => {
+    // fc-mono #68: one Done-when line unconfirmed and no findings read "flagged it (0 finding(s))".
+    expect(flagged({ verdict: "flag", findings: 0, blocking: 0, unmet: 1 })).toBe(
+      "The review flagged it: 1 Done-when line it couldn't find met.",
+    );
+    expect(flagged({ verdict: "flag", findings: 3, blocking: 2, unmet: 2 })).toBe(
+      "The review flagged it: 2 findings, 2 Done-when lines it couldn't find met.",
+    );
+    expect(flagged({ verdict: "flag", findings: 1, blocking: 0, unmet: 0 })).toContain(
+      "gate's own files",
+    );
+    // A review comment written before the counts existed.
+    expect(flagged({ verdict: "flag", findings: 2 })).toBe("The review flagged it (2 finding(s)).");
   });
 
   it("accepts neutral and skipped checks, such as Netlify's informational ones", () => {
@@ -317,6 +342,57 @@ describe("isPreviewStatus", () => {
   });
 });
 
+describe("previewState", () => {
+  // What the Netlify GitHub app reported on fc-mono PRs #67 (built) and #68 (skipped).
+  const netlify = (conclusion: string, title: string, status = "completed"): DeployCheck[] =>
+    ["Redirect rules", "Header rules", "Pages changed"].map((name) => ({
+      name,
+      app: "netlify",
+      status,
+      conclusion: status === "completed" ? conclusion : null,
+      title,
+    }));
+  const ci: DeployCheck = {
+    name: "ready",
+    app: "github-actions",
+    status: "completed",
+    conclusion: "success",
+    title: null,
+  };
+
+  it("reads a commit status when the site reports one", () => {
+    expect(previewState([{ context: "deploy/netlify", state: "success" }], [])).toBe("success");
+    expect(previewState([{ context: "deploy/netlify", state: "pending" }], [])).toBe("pending");
+    expect(previewState([{ context: "deploy/netlify", state: "error" }], [])).toBe("failure");
+  });
+
+  it("reads the Netlify app's check runs when there is no status", () => {
+    expect(previewState([], [ci, ...netlify("neutral", "2 new files uploaded")], "netlify")).toBe(
+      "success",
+    );
+    expect(previewState([], [ci, ...netlify("neutral", "No header rules processed")])).toBe(
+      "success",
+    );
+    expect(previewState([], netlify("", "Deploy in progress", "in_progress"), "netlify")).toBe(
+      "pending",
+    );
+    expect(previewState([], netlify("failure", "Deploy failed"), "netlify")).toBe("failure");
+  });
+
+  it("says skipped when Netlify canceled the build, and pending while nothing has reported", () => {
+    expect(previewState([], [ci, ...netlify("neutral", "Deploy canceled")], "netlify")).toBe(
+      "skipped",
+    );
+    expect(previewState([], [ci], "netlify")).toBe("pending");
+    expect(previewState([], [ci])).toBe("pending");
+  });
+
+  it("matches a setting that names the whole status, and ignores other apps", () => {
+    expect(previewState([], netlify("success", "ok"), "deploy/netlify")).toBe("success");
+    expect(previewState([], netlify("success", "ok"), "vercel")).toBe("pending");
+  });
+});
+
 describe("previewPages", () => {
   it("adds a page for each changed route file", () => {
     const re = "^apps/web/src/routes/(?!home)([a-z0-9-]+)\\.tsx$";
@@ -469,8 +545,19 @@ describe("review.agent and models per agent", () => {
   it("drops a Claude short name on a Copilot step", () => {
     expect(modelFor("copilot", "sonnet")).toBeUndefined();
     expect(modelFor("copilot", "gpt-5")).toBe("gpt-5");
+    expect(modelFor("copilot", "claude-sonnet-4-5-20250929")).toBeUndefined();
+    expect(modelFor("copilot", "sonnet[1m]")).toBeUndefined();
+    expect(modelFor("copilot", "claude-sonnet-4.5")).toBe("claude-sonnet-4.5");
     expect(modelFor("claude-code", "sonnet")).toBe("sonnet");
     expect(modelFor("copilot", undefined)).toBeUndefined();
+  });
+  it("gives fix rounds and @lothal answers, on Claude Code, no Copilot model", () => {
+    const models = { build: "gpt-5" };
+    expect(claudeBuildModel({ agent: "copilot", models }, "gpt-5")).toBeUndefined();
+    expect(claudeBuildModel({ agent: "claude-code", models: { build: "opus" } })).toBe("opus");
+    expect(claudeBuildModel({ agent: "claude-code", models: { build: "opus" } }, "sonnet")).toBe(
+      "sonnet",
+    );
   });
 });
 

@@ -18,12 +18,27 @@ export const BUILD_AGENTS: BuildAgent[] = ["claude-code", "copilot"];
 export const CLAUDE_ALIASES = ["haiku", "sonnet", "opus", "default", "opusplan"];
 
 /**
- * The model to give an agent for a step. A Claude short name set for a Copilot step (for example
- * models.review: sonnet left over from claude-code) is dropped, so Copilot uses its default.
+ * The model to give an agent for a step. A name only Claude Code uses, set for a Copilot step (for
+ * example models.review: sonnet left over from claude-code, sonnet[1m], or a dated ID like
+ * claude-sonnet-4-5-20250929), is dropped, so Copilot uses its default.
  */
 export function modelFor(agent: BuildAgent, model: string | undefined): string | undefined {
   if (!model) return undefined;
-  return agent === "copilot" && CLAUDE_ALIASES.includes(model) ? undefined : model;
+  const claudeOnly =
+    CLAUDE_ALIASES.includes(model) || /\[[^\]]*\]$/.test(model) || /-\d{8}$/.test(model);
+  return agent === "copilot" && claudeOnly ? undefined : model;
+}
+
+/**
+ * The model for a fix round or an answer to an @lothal comment, which always run on Claude Code.
+ * `flag` (a --model given for the build) and models.build count only when Claude Code builds too:
+ * when Copilot builds they name a Copilot model, so Claude Code uses its default.
+ */
+export function claudeBuildModel(
+  config: { agent: BuildAgent; models: Models },
+  flag?: string,
+): string | undefined {
+  return config.agent === "claude-code" ? (flag ?? config.models.build) : undefined;
 }
 
 export interface FactoryConfig {
@@ -95,6 +110,7 @@ export const DEFAULT_NEVER_AUTO = [
   "**/tsconfig*.json",
   "**/AGENTS.md",
   "**/CLAUDE.md",
+  "**/GEMINI.md",
 ];
 
 export class FactoryConfigError extends Error {
@@ -353,6 +369,44 @@ export function protectedFiles(paths: string[], patterns: string[]): string[] {
 /** True when a commit status is the deploy preview's. Netlify reports "deploy/netlify". */
 export function isPreviewStatus(context: string, statusContext?: string): boolean {
   return statusContext ? context.includes(statusContext) : /deploy-preview|netlify/.test(context);
+}
+
+/** A check run on a commit, as far as the deploy preview goes. `app` is the GitHub app's slug. */
+export interface DeployCheck {
+  name: string;
+  app: string;
+  status: string;
+  conclusion: string | null;
+  title: string | null;
+}
+
+/**
+ * Where the deploy preview of a commit stands. A site linked the old way reports a commit status.
+ * One linked through the Netlify GitHub app reports check runs instead ("Pages changed", "Redirect
+ * rules"), which finish when the deploy does and are titled "Deploy canceled" when Netlify skipped
+ * the build, as it does when nothing it builds changed. "skipped" means there is no preview of this
+ * commit to look at.
+ */
+export function previewState(
+  statuses: { context: string; state: string }[],
+  checks: DeployCheck[],
+  statusContext?: string,
+): "pending" | "success" | "failure" | "skipped" {
+  const status = statuses.find((s) => isPreviewStatus(s.context, statusContext));
+  if (status) {
+    if (status.state === "success" || status.state === "pending") return status.state;
+    return "failure";
+  }
+  const deploy = checks.filter(
+    (c) =>
+      (c.app !== "" && isPreviewStatus(c.app, statusContext)) ||
+      isPreviewStatus(c.name, statusContext) ||
+      (statusContext !== undefined && c.app !== "" && statusContext.includes(c.app)),
+  );
+  if (deploy.length === 0 || deploy.some((c) => c.status !== "completed")) return "pending";
+  if (deploy.some((c) => /\bcancel/i.test(c.title ?? ""))) return "skipped";
+  const fine = ["success", "neutral", "skipped"];
+  return deploy.every((c) => fine.includes(c.conclusion ?? "")) ? "success" : "failure";
 }
 
 /** Test files don't count towards the size limit: more tests should never make a PR "too big". */

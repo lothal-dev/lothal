@@ -44,7 +44,8 @@ export function isPerson(user: GhUser, association: string): boolean {
   return TRUSTED.has(association) && user.type !== "Bot" && !user.login.endsWith("[bot]");
 }
 
-export const MENTION = /(^|\s)@lothal\b/i;
+// Not @lothal-dev or @lothal-dev/team: the org shares the name.
+export const MENTION = /(^|\s)@lothal(?![\w-])/i;
 
 /** Requests after `since` (ISO time), oldest first. */
 export function personRequests(

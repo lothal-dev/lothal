@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { findCycle, parseBlockedBy } from "./blockers.ts";
+import { ORIGINAL_MARKER } from "./issue.ts";
 
 describe("parseBlockedBy", () => {
   it("reads Blocked by lines in the usual shapes", () => {
@@ -9,6 +10,10 @@ describe("parseBlockedBy", () => {
   it("ignores mentions that aren't a Blocked by line", () => {
     expect(parseBlockedBy("Related to #3. Not blocked by anything.")).toEqual([]);
     expect(parseBlockedBy("See #7")).toEqual([]);
+  });
+  it("ignores the original text triage kept after a reply took the line out", () => {
+    const body = `Blocked by #8\n\n${ORIGINAL_MARKER}\n<details>\n\nBlocked by #12\n\n</details>`;
+    expect(parseBlockedBy(body)).toEqual([8]);
   });
 });
 

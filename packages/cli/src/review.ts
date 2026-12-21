@@ -11,12 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isPreviewStatus, modelFor, previewPages } from "./config.ts";
+import { modelFor, previewPages, previewState, type DeployCheck } from "./config.ts";
 import { runCopilotReview } from "./builder.ts";
 import type { PreviewLink } from "./review-format.ts";
 import { linkedIssue, parseDoneWhen, specText } from "./issue.ts";
 import {
   coverDoneWhen,
+  flagCounts,
   parseReview,
   reviewComment,
   unreadableReview,
@@ -202,6 +203,7 @@ export function reviewPr(opts: ReviewOptions): ReviewResult {
       issue,
       verdict: v,
       findings: review.findings.length,
+      ...flagCounts(review),
       headSha: pr.headRefOid,
       costUsd: reply.costUsd,
       posted: opts.post,
@@ -241,7 +243,7 @@ function capturePreview(
       links: [],
     };
   const deadline = Date.now() + 8 * 60 * 1000;
-  let state = "pending";
+  let state: ReturnType<typeof previewState> = "pending";
   while (Date.now() < deadline) {
     const statuses = JSON.parse(
       run(
@@ -250,14 +252,30 @@ function capturePreview(
         cwd,
       ),
     ) as { context: string; state: string }[];
-    state =
-      statuses.find((s) => isPreviewStatus(s.context, config.statusContext))?.state ?? "pending";
+    const checks = JSON.parse(
+      run(
+        "gh",
+        [
+          "api",
+          `repos/${repo}/commits/${sha}/check-runs?per_page=100`,
+          "--jq",
+          '[.check_runs[] | {name, app: (.app.slug // ""), status, conclusion, title: .output.title}]',
+        ],
+        cwd,
+      ),
+    ) as DeployCheck[];
+    state = previewState(statuses, checks, config.statusContext);
     if (state !== "pending") break;
     run("sleep", ["15"], cwd);
   }
+  if (state === "skipped")
+    return {
+      text: "The deploy service didn't build a preview of this commit (its build was canceled, which Netlify does when nothing it builds changed), so there is no rendered page to look at.",
+      links: [],
+    };
   if (state !== "success")
     return {
-      text: `The deploy preview for this commit is ${state}, so the rendered page wasn't checked. Say so in your summary.`,
+      text: `The deploy preview for this commit is ${state === "pending" ? "still not ready after 8 minutes" : "failing"}, so the rendered page wasn't checked. Say so in your summary.`,
       links: [],
     };
 

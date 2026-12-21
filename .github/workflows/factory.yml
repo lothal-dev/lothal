@@ -57,7 +57,8 @@ jobs:
       - name: Note when the job started
         run: echo "LOTHAL_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - name: Refuse to run without the project's Claude token
-        if: inputs.mode != 'doctor'
+        # closed mode only closes split originals and starts the factory: no model.
+        if: inputs.mode != 'doctor' && inputs.mode != 'closed'
         run: |
           if [ -z "$LOTHAL_CLAUDE_TOKEN" ]; then
             echo "::error::Set the CLAUDE_CODE_OAUTH_TOKEN secret (from claude setup-token). Nothing was run."

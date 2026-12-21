@@ -101,6 +101,9 @@ export function copilotArgs(
     "--allow-all-tools",
     ...denied.flatMap((t) => ["--deny-tool", t]),
     ...(opts.model ? ["--model", opts.model] : []),
+    // A reviewer reads no AGENTS.md, CLAUDE.md or GEMINI.md from the PR it reviews, and prints
+    // only its answer (no narration or tool lines around the JSON).
+    ...(opts.readOnly ? ["--no-custom-instructions", "-s"] : []),
   ];
 }
 
@@ -271,12 +274,10 @@ export function runCopilotReview(
   model: string | undefined,
 ): ClaudeReply {
   const token = copilotToken();
+  // Thrown, not returned as a reply: an unreadable review would be posted for this commit, and a
+  // later run would skip the commit as reviewed even once the secret is set.
   if (!token)
-    return {
-      result: "Copilot authentication: no token. Set the COPILOT_GITHUB_TOKEN secret.",
-      isError: true,
-      exitCode: null,
-    };
+    throw new Error("Copilot authentication: no token. Set the COPILOT_GITHUB_TOKEN secret.");
   for (const path of [".github/copilot-instructions.md", ".github/instructions"])
     rmSync(join(worktree, path), { recursive: true, force: true });
   mkdirSync(join(worktree, ".lothal"), { recursive: true });

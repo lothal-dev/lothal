@@ -13,13 +13,23 @@ export interface Review {
   summary: string;
 }
 
+/**
+ * What a review holds against the change: the findings that count (not nits, not low confidence)
+ * and the Done-when lines it didn't find met, whether not met or not confirmed.
+ */
+export function flagCounts(review: Review): { blocking: number; unmet: number } {
+  return {
+    blocking: review.findings.filter((f) => f.confidence !== "low" && f.severity !== "nit").length,
+    unmet: review.done_when.filter((d) => d.status !== "met").length,
+  };
+}
+
 /** "clean" only when every Done-when line is met, nothing is found and no gate file is touched. */
 export function verdict(review: Review): "clean" | "flag" {
-  const allMet = review.done_when.length > 0 && review.done_when.every((d) => d.status === "met");
-  const realFindings = review.findings.filter(
-    (f) => f.confidence !== "low" && f.severity !== "nit",
-  );
-  return allMet && realFindings.length === 0 && !review.touches_gate_files ? "clean" : "flag";
+  const { blocking, unmet } = flagCounts(review);
+  return review.done_when.length > 0 && unmet === 0 && blocking === 0 && !review.touches_gate_files
+    ? "clean"
+    : "flag";
 }
 
 /**
@@ -178,7 +188,7 @@ export function reviewComment(
     "",
     `<sub>Reviewer: a separate ${reviewer} session with read-only tools that never saw the build.</sub>`,
   );
-  if (headSha) lines.push("", reviewMarker(headSha, v, review.findings.length));
+  if (headSha) lines.push("", reviewMarker(headSha, v, review.findings.length, flagCounts(review)));
   return lines.join("\n");
 }
 
@@ -186,20 +196,37 @@ function cell(text: string): string {
   return text.replaceAll("|", "\\|").replaceAll("\n", " ");
 }
 
-const MARKER = /<!-- lothal:review sha=([0-9a-f]{40}) verdict=(clean|flag) findings=(\d+) -->/g;
+const MARKER =
+  /<!-- lothal:review sha=([0-9a-f]{40}) verdict=(clean|flag) findings=(\d+)(?: blocking=(\d+) unmet=(\d+))? -->/g;
+
+/** The verdict as the gate reads it. `blocking` and `unmet` are missing from older review comments. */
+export interface ReviewVerdict {
+  verdict: "clean" | "flag";
+  findings: number;
+  blocking?: number;
+  unmet?: number;
+}
 
 /** A hidden line in the review comment, so a later gate run (a fresh runner) can find the verdict. */
-export function reviewMarker(sha: string, v: "clean" | "flag", findings: number): string {
-  return `<!-- lothal:review sha=${sha} verdict=${v} findings=${findings} -->`;
+export function reviewMarker(
+  sha: string,
+  v: "clean" | "flag",
+  findings: number,
+  counts?: { blocking: number; unmet: number },
+): string {
+  const why = counts ? ` blocking=${counts.blocking} unmet=${counts.unmet}` : "";
+  return `<!-- lothal:review sha=${sha} verdict=${v} findings=${findings}${why} -->`;
 }
 
 /** The verdict a review comment recorded for this exact commit, if it has one. */
-export function parseReviewMarker(
-  body: string,
-  sha: string,
-): { verdict: "clean" | "flag"; findings: number } | undefined {
+export function parseReviewMarker(body: string, sha: string): ReviewVerdict | undefined {
   // The factory appends its marker last. Text above it comes from the model and could quote one.
   const m = [...body.matchAll(MARKER)].at(-1);
   if (!m || m[1] !== sha) return undefined;
-  return { verdict: m[2] as "clean" | "flag", findings: Number(m[3]) };
+  const found: ReviewVerdict = { verdict: m[2] as "clean" | "flag", findings: Number(m[3]) };
+  if (m[4] !== undefined) {
+    found.blocking = Number(m[4]);
+    found.unmet = Number(m[5]);
+  }
+  return found;
 }

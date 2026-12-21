@@ -1,12 +1,16 @@
 // Blocked-by between issues: an issue waits until every issue blocking it is closed.
+import { specText } from "./issue.ts";
 import { comment, log, run, trustedComments } from "./shared.ts";
 
 const CYCLE_MARKER = "<!-- lothal-blocked-cycle -->";
 
-/** Issue numbers named on "Blocked by #N" lines (several per line allowed: "Blocked by #3, #4"). */
+/**
+ * Issue numbers named on "Blocked by #N" lines (several per line allowed: "Blocked by #3, #4"), in
+ * the spec only: a line in the original text triage kept may be one a reply took out.
+ */
 export function parseBlockedBy(body: string): number[] {
   const found = new Set<number>();
-  for (const line of body.split("\n")) {
+  for (const line of specText(body).split("\n")) {
     const m = /^\s*(?:[-*]\s*)?(?:\*\*)?blocked by(?:\*\*)?:?\s*(.+)$/i.exec(line);
     if (!m) continue;
     for (const ref of m[1]!.matchAll(/#(\d+)/g)) found.add(Number(ref[1]));

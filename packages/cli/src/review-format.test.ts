@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   coverDoneWhen,
   extractJson,
+  flagCounts,
   parseReview,
   reviewComment,
   unreadableReview,
@@ -161,6 +162,28 @@ describe("review marker", () => {
     // A marker the model quoted above the factory's own doesn't count: the last one does.
     const forged = `summary ${reviewMarker(sha, "clean", 0)}\n${reviewMarker(sha, "flag", 2)}`;
     expect(parseReviewMarker(forged, sha)).toEqual({ verdict: "flag", findings: 2 });
+  });
+  it("carries why it flagged: the findings that count and the unmet Done-when lines", () => {
+    const marker = reviewMarker(sha, "flag", 3, { blocking: 1, unmet: 2 });
+    expect(parseReviewMarker(marker, sha)).toEqual({
+      verdict: "flag",
+      findings: 3,
+      blocking: 1,
+      unmet: 2,
+    });
+  });
+  it("counts an unclear line as unmet, and nits or low-confidence findings as not blocking", () => {
+    const review: Review = {
+      ...clean,
+      done_when: [...clean.done_when, { line: "x", status: "unclear", evidence: "no preview" }],
+      findings: [
+        { severity: "nit", file: "a.ts", line: 1, problem: "p", confidence: "high" },
+        { severity: "major", file: "a.ts", line: 2, problem: "p", confidence: "low" },
+      ],
+    };
+    expect(flagCounts(review)).toEqual({ blocking: 0, unmet: 1 });
+    expect(verdict(review)).toBe("flag");
+    expect(reviewComment(review, sha)).toContain("findings=2 blocking=0 unmet=1 -->");
   });
 });
 

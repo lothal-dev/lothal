@@ -22,7 +22,7 @@ import {
   worktreePath,
   type AgentLimits,
 } from "./shared.ts";
-import { branchName, linkedIssue } from "./issue.ts";
+import { branchName, linkedIssue, specText } from "./issue.ts";
 import type { Review } from "./review-format.ts";
 
 export interface FixOptions extends AgentLimits {
@@ -147,7 +147,7 @@ export function fixPr(opts: FixOptions): boolean {
     log(`PR #${pr.number}: fixing ${items.length} finding(s)`);
     // The checkout is the PR's code, which nobody has reviewed: don't load its Claude settings.
     const result = runClaudeBuilder(
-      fixPrompt(spec, items),
+      fixPrompt(specText(spec), items),
       worktree,
       config.ready,
       runDir,

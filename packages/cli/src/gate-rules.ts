@@ -1,5 +1,6 @@
 // The gate's decision as a pure function, so every rule has a test.
 import { protectedFiles } from "./config.ts";
+import type { ReviewVerdict } from "./review-format.ts";
 
 export interface GateInput {
   isDraft: boolean;
@@ -8,7 +9,7 @@ export interface GateInput {
   /** The checks factory.yaml names: each must have run and passed. */
   requiredChecks: string[];
   /** The latest review of the current head commit, if any. */
-  review?: { verdict: "clean" | "flag"; findings: number };
+  review?: ReviewVerdict;
   /** The reviewers factory.yaml asks for. */
   requireReviews: string[];
   /** Every path the PR touches, including the old path of a renamed file. */
@@ -73,9 +74,7 @@ export function gateDecision(input: GateInput): GateDecision {
     );
   }
   if (!input.review) reasons.push("No review of the latest commit yet.");
-  else if (input.review.verdict !== "clean") {
-    reasons.push(`The review flagged it (${input.review.findings} finding(s)).`);
-  }
+  else if (input.review.verdict !== "clean") reasons.push(flagged(input.review));
   const unchecked = input.requireReviews.filter((reviewer) => reviewer !== "lothal");
   if (unchecked.length > 0) {
     reasons.push(
@@ -101,6 +100,19 @@ export function gateDecision(input: GateInput): GateDecision {
     );
   }
   return { pass: reasons.length === 0, reasons };
+}
+
+/** Why the review flagged the change, in the words a person reads on the PR. */
+export function flagged(review: ReviewVerdict): string {
+  if (review.blocking === undefined || review.unmet === undefined)
+    return `The review flagged it (${review.findings} finding(s)).`;
+  const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  const parts: string[] = [];
+  if (review.blocking > 0) parts.push(count(review.blocking, "finding"));
+  if (review.unmet > 0) parts.push(`${count(review.unmet, "Done-when line")} it couldn't find met`);
+  if (parts.length === 0)
+    parts.push("it touches the gate's own files, or the issue has no Done-when lines");
+  return `The review flagged it: ${parts.join(", ")}.`;
 }
 
 export interface CommitCheckRun {

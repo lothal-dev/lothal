@@ -184,7 +184,11 @@ describe("copilotArgs for a review", () => {
     const args = copilotArgs("task", { model: "gpt-5", readOnly: true });
     for (const tool of ["write", "shell", "github-mcp-server"])
       expect(args.join(" ")).toContain(`--deny-tool ${tool}`);
-    expect(args.slice(-2)).toEqual(["--model", "gpt-5"]);
+    expect(args.join(" ")).toContain("--model gpt-5");
+    // The PR's AGENTS.md, CLAUDE.md or GEMINI.md mustn't brief its reviewer.
+    expect(args).toContain("--no-custom-instructions");
+    expect(args).toContain("-s");
+    expect(copilotArgs("task")).not.toContain("--no-custom-instructions");
   });
   it("builds with the build deny list and no model by default", () => {
     const args = copilotArgs("task");
