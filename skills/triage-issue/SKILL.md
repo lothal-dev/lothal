@@ -18,7 +18,7 @@ You check an issue before a maintainer approves it for the factory. You don't bu
 1. **Clear:** could a builder do this without guessing? A missing number, rule, wording or decision is a question.
 2. **Checkable:** each "Done when" line is an outcome a user or a test can confirm, with a worked example where numbers are involved. "Works well" or "looks good" is not checkable. Code-level instructions (function names, file paths) belong under Notes, not Done when.
 3. **Sourced:** numbers, rates and rules that matter (tax, interest, fees) name an official source.
-4. **Small:** one change a reviewer can read in one sitting, about 300 changed lines or fewer outside tests. If it's bigger, suggest how to split it.
+4. **Small:** one change a reviewer can read in one sitting, about 200 changed lines or fewer outside tests. If it's bigger, suggest how to split it.
 5. **Not a duplicate** of an open issue, and not already built.
 6. **Fits the product** described in the docs.
 
